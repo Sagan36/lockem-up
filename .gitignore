@@ -1,0 +1,29 @@
+# Godot editor cache, generated Android builds, and exports
+.godot/
+/android/
+/build/
+/dist/
+/exports/
+export_credentials.cfg
+
+# Python bytecode, test cache, and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local editor settings, logs, and secrets
+/.agents/
+/.codex/
+/.aws/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
