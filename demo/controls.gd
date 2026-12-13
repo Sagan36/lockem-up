@@ -1,0 +1,58 @@
+extends RefCounted
+
+# Both layouts are independent. Capture edges even if a tap begins and ends
+# between two physics frames. Held actions are sampled at the simulation rate.
+const NAV := "Navigator"
+const SMUG := "Smuggler"
+const LAYOUT := {
+	NAV: {
+		KEY_A: "left", KEY_D: "right", KEY_W: "up", KEY_S: "down",
+		KEY_CTRL: "crouch", KEY_Q: "crouch", KEY_V: "noise", KEY_E: "use",
+		KEY_C: "signal", KEY_M: "map", KEY_1: "Triangle", KEY_2: "Circle",
+		KEY_3: "Square", KEY_4: "NOW",
+	},
+	SMUG: {
+		KEY_KP_4: "left", KEY_KP_6: "right", KEY_KP_8: "up", KEY_KP_5: "down",
+		KEY_LEFT: "left", KEY_RIGHT: "right", KEY_UP: "up", KEY_DOWN: "down",
+		KEY_KP_PERIOD: "crouch", KEY_SHIFT: "crouch", KEY_U: "noise", KEY_KP_SUBTRACT: "noise",
+		KEY_KP_0: "use", KEY_ENTER: "use", KEY_KP_ENTER: "use",
+		KEY_KP_ADD: "signal", KEY_P: "signal",
+		KEY_KP_1: "Triangle", KEY_KP_2: "Circle", KEY_KP_3: "Square", KEY_KP_9: "NOW",
+		KEY_J: "Triangle", KEY_K: "Circle", KEY_L: "Square", KEY_I: "NOW",
+	},
+}
+var down := {}
+var taps := {NAV: [], SMUG: []}
+var menu := ""
+
+
+func clear() -> void:
+	down.clear()
+	taps = {NAV: [], SMUG: []}
+	menu = ""
+
+
+func handle(key: Key, pressed: bool) -> void:
+	if not pressed:
+		down.erase(key)
+		return
+	if down.has(key):
+		return
+	for role: String in LAYOUT:
+		if LAYOUT[role].has(key):
+			var action: String = LAYOUT[role][key]
+			down[key] = [role, action]
+			if action not in ["left", "right", "up", "down", "crouch", "noise"]:
+				taps[role].append(action)
+			return
+
+
+func frame() -> Dictionary:
+	var result := {NAV: {"held": [], "press": taps[NAV]}, SMUG: {"held": [], "press": taps[SMUG]}}
+	for binding: Array in down.values():
+		result[binding[0]].held.append(binding[1])
+	if menu != "":
+		result["menu"] = menu
+		menu = ""
+	taps = {NAV: [], SMUG: []}
+	return result

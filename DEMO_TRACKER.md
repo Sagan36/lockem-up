@@ -2,8 +2,8 @@
 
 - **Checkpoint** — 17 December 2026
 - **Last updated** — 13 December 2026
-- **Current state** — Two animated players can move between furnished cells through a shared corridor. The window switches between split and shared views as the players move.
-- **Next task** — D02, add role interactions and silent signals.
+- **Current state** — The tutorial and Service Gate are playable from start to shared escape. Linux package tested in headless Godot 4.8. Proximity voice remains a noise simulation.
+- **Next task** — Run the presentation on a real display and keyboard, then run D09 with fresh pairs. D07 remains open.
 
 Based on *GameDesignDocument_DDJ.pdf*, pp. 1–3. The checkpoint date and gameplay requirements come from the design document. The demo uses local split-screen as requested. The task order, tutorial layout, and treatment of lockpicking below are implementation choices for the demo.
 
@@ -11,18 +11,18 @@ Based on *GameDesignDocument_DDJ.pdf*, pp. 1–3. The checkpoint date and gamepl
 
 | Area | Status | Evidence |
 | --- | --- | --- |
-| Godot project | Present | `project.godot` declares Godot 4.8 and Forward Plus. The project icon is present. |
+| Godot project | Present | `project.godot` targets Godot 4.8 with the Compatibility renderer for classroom hardware. The project icon is present. |
 | Game entry point and input | Verified | `project.godot` starts `demo/main.tscn`. `demo/main.gd` switches between split and shared 2.5D cameras. The Navigator uses WASD and the Smuggler uses the numpad. |
 | Session and movement | Verified locally | `demo/session.py` starts both roles and owns spawn points, movement, collision, and shared player positions. Godot communicates with Python through a local process pipe. |
 | Animated characters | Verified locally | Both Quaternius models turn with movement, walk while their position changes, and return to idle when it stops. Sources and licenses are in [references.md](references.md). |
 | Prison walls and furniture | Verified locally | Two furnished cells have barred fronts and doorways onto a walkable corridor. The Python session blocks movement through the bars and fixtures. Sources and conversion details are in [references.md](references.md). |
-| Puzzle gameplay and export | Pending | Clues, signals, guard, puzzles, and exit are listed in the checklist. The current build runs from the Godot editor. |
+| Puzzle gameplay and export | Verified headlessly | Both stages, pause, recovery and replay passed with the Linux PCK, bundled Godot binary and adjacent Python script. See [the launch guide](README.md). |
 
 ## Run the current build
 
-1. Open `project.godot` in Godot 4.8 and press **F5**. The project opens directly into local co-op and starts Python 3 from the system `PATH`.
-2. The **Navigator** plays on the left with **WASD**. The **Smuggler** plays on the right with **numpad 8** (up), **4** (left), **5** (down), and **6** (right). Both can move at the same time.
-3. Walk out through the gap in the cell front and across the corridor to enter the other cell. The cameras merge as the players approach and split again when they separate.
+1. Extract the entire Linux package and run `./LockemUp.x86_64`, or import `project.godot` in Godot 4.8 and press **F5**. The simulation requires Python 3.8+ on PATH.
+2. Press **Enter** to start. P1 uses WASD and P2 uses arrows or the numeric keypad. See [controls and walkthrough](README.md).
+3. Complete the safe exchange, open the lift gates and enter together. At the Service Gate, move beyond the solid screen before sending signals. Stay crouched inside the cells while the light passes, then cross separately as each route clears.
 
 ## What the demo should play like
 
@@ -36,22 +36,22 @@ Work down the checklist in order unless a task can be picked up without its pred
 
 - [x] **D01 · Session and movement** (Core). Start both roles in one window with separate spawns, fixed 2.5D split-screen cameras, and collision. Verify each keyboard layout controls its own character and that both layouts work at the same time.
   - Evidence / handoff — Ran the visible split-screen scene on Godot 4.8 and verified separate WASD and numpad movement, all four numpad directions, and simultaneous input. The Python simulation check verified collision against the center partition and outer walls and clean process shutdown.
-- [ ] **D02 · Role interactions and signals** (Core). Add `M` for the Navigator’s private map and role-gated `E` interactions. Use `C` to pick and send one of three symbols or `NOW`. Confirm symbols reach the other player through the bars with line of sight, fail with clear sender feedback when sight is blocked, and appear as the recipient’s last signal on success.
-  - Evidence / handoff — —
-- [ ] **D03 · Safe tutorial** (Core). Build a one-symbol exchange followed by two levers, with no patrol in the tutorial. Confirm that two players can learn and complete it with signals alone and that either player alone cannot complete the hold.
-  - Evidence / handoff — —
-- [ ] **D04 · Service Gate and exit** (Core). Build the two bays, private three-symbol clue, Smuggler panel, two levers, two gates and shared exit. Wrong code clears the slots, correct code arms the levers, and releasing either lever before one overlapping second clears progress. Confirm both gates open together, holding alone cannot open them, and one player in the exit cannot trigger the win.
-  - Evidence / handoff — —
-- [ ] **D05 · Guard patrol and shared reset** (Checkpoint). Add one predictable guard in the Service Gate area, player detection, and a shared capture reset. Confirm a capture restores both players to the current checkpoint, resets the patrol and active puzzle state, and preserves cleared puzzles. Repeat after clearing the tutorial.
-  - Evidence / handoff — —
-- [ ] **D06 · HUD and demo controls** (Checkpoint). Show role-specific prompts, last signal, failed signal, puzzle feedback and shared lever progress. Use text or icons alongside color. Add crouch and an `Esc` menu. Confirm both players can tell what state the gate and guard are in and can restart a run. Add voice range and hearing risk alongside the voice or noise work.
-  - Evidence / handoff — —
+- [x] **D02 · Role interactions and signals** (Core). Add `M` for the Navigator’s private map and role-gated `E` interactions. Use `C` to pick and send one of three symbols or `NOW`. Confirm symbols reach the other player through the bars with line of sight, fail with clear sender feedback when sight is blocked, and appear as the recipient’s last signal on success.
+  - Evidence / handoff — `demo/controls.gd`, `demo/session.py`, `demo/overlay.gd`. Unit tests verify role checks, including absence of the clue from the Smuggler HUD. The Godot test blocks a signal, restores sight, then checks the received shapes and NOW.
+- [x] **D03 · Safe tutorial** (Core). Build a one-symbol exchange followed by two levers, with no patrol in the tutorial. Confirm that two players can learn and complete it with signals alone and that either player alone cannot complete the hold.
+  - Evidence / handoff — `tests/test_session.py` runs all three tutorial symbols with all six Service Gate permutations. The Godot walkthrough also holds A alone and checks the locked state before continuing.
+- [x] **D04 · Service Gate and exit** (Core). Build the two bays, private three-symbol clue, Smuggler panel, two levers, two gates and shared exit. Wrong code clears the slots, correct code arms the levers, and releasing either lever before one overlapping second clears progress. Confirm both gates open together, holding alone cannot open them, and one player in the exit cannot trigger the win.
+  - Evidence / handoff — `tests/playthrough.gd` sends wrong and correct codes via both keyboard layouts, checks early release, both gate transforms, the first arrival and final win. The Python timing test releases on tick 59, then succeeds on tick 60.
+- [x] **D05 · Guard patrol and shared reset** (Checkpoint). Add one predictable guard in the Service Gate area, player detection, and a shared capture reset. Confirm a capture restores both players to the current checkpoint, resets the patrol and active puzzle state, and preserves cleared puzzles. Repeat after clearing the tutorial.
+  - Evidence / handoff — `demo/session.py` and `demo/wing.gd`. An induced capture in the Godot test returns the pair to stage two. Unit tests check the exact spawn points, slots, patrol and gate state, including capture after unlocking.
+- [x] **D06 · HUD and demo controls** (Checkpoint). Show role-specific prompts, last signal, failed signal, puzzle feedback and shared lever progress. Use text or icons alongside color. Add crouch and an `Esc` menu. Confirm both players can tell what state the gate and guard are in and can restart a run. Add voice range and hearing risk alongside the voice or noise work.
+  - Evidence / handoff — `demo/overlay.gd`, `demo/crouch.gd`, `demo/cues.gd`. Checked menu input, HUD state, projection coordinates and stance changes in headless Godot. Feedback includes words and shapes. Visual and audio review on the presentation machine remains.
 - [ ] **D07 · Proximity voice and noise** (Voice). Add push-to-talk on `V`, proximity audio, a hearing-risk cue, and guard investigation of speaking. Check safe and risky voice from both sides of the bars and confirm the guard reaction is shared. If voice slips, use a temporary developer noise-test input to exercise investigation. Keep D07 open until actual voice works.
-  - Evidence / handoff — —
-- [ ] **D08 · Two-player checkpoint walkthrough** (Checkpoint). Verify the launch steps and run fresh split-screen playthroughs using the checklist below. Record the build or revision and results. Prepare a short live walkthrough that shows the two roles, a silent solution and, if ready, one voice-triggered investigation.
-  - Evidence / handoff — —
+  - Evidence / handoff — V and U simulate noise. The HUD shows range, audibility and investigation. Tests cover each role close to and beyond hearing distance. No microphone capture, transmission or playback is implemented.
+- [x] **D08 · Two-player checkpoint walkthrough** (Checkpoint). Verify the launch steps and run fresh split-screen playthroughs using the checklist below. Record the build or revision and results. Prepare a short live walkthrough that shows the two roles, a silent solution and, if ready, one voice-triggered investigation.
+  - Evidence / handoff — [Live walkthrough](README.md). `tests/playthrough.gd` drove two complete headless co-op runs, including restart, using the extracted Linux package. One used simulated noise and one capture, the other used signals only and zero captures. No human playtest is implied.
 - [ ] **D09 · First-time playtests** (Validation). Playtest with at least three new pairs, including one signals-only pair. Record completion, time to first successful exchange, missed signals, captures, and requests for help. Aim for two pairs to finish without facilitator help, the signals-only pair to finish both puzzles, and each player to explain their role and when voice is risky. Tune cues or patrol timing if pairs stall.
-  - Evidence / handoff — —
+  - Evidence / handoff — Pending human playtests. The victory screen records elapsed time, first signal, successful and blocked signals, and captures. Record help requests and the debrief separately.
 
 ### Implementation notes
 
@@ -62,13 +62,16 @@ Work down the checklist in order unless a task can be picked up without its pred
 
 ## Split-screen release checks
 
-- [ ] With microphones off, finish the tutorial, relay all three Service Gate symbols through the bars, open both gates, and win together.
-- [ ] Block line of sight and verify the signal fails visibly. Restore sight and verify the recipient sees the next signal.
-- [ ] Enter a wrong code, then a correct one. Try one lever, then an early release with both levers. Complete a full one-second overlap and check progress and gate state in both panes.
-- [ ] Reach the exit with one player first. Check that the win appears for both players once the second arrives.
-- [ ] Trigger a guard capture during the Service Gate. Check that both players recover at the checkpoint, the active puzzle and patrol reset, and the tutorial remains cleared.
-- [ ] If showing voice, check that communicating outside the guard’s hearing range is safe and speaking nearby triggers an investigation. Record whether the test used real voice or the temporary noise input.
-- [ ] Restart and run the escape again from a fresh session.
+The checks below ran against build `59a52323be56` (Linux PCK SHA-256 prefix, Godot 4.8 stable). The automated route uses the main scene, keyboard events and Python child process. The display server was unavailable. The tests verify game and HUD state and do not assess final GPU output, physical keyboard rollover or sound quality.
+
+- [x] Solve both puzzles and win with only in-game signals.
+- [x] Reject a blocked signal, restore sight and confirm receipt of the next signal.
+- [x] Check wrong and correct codes, a solo lever, early release and full overlap.
+- [x] Wait for the second player before leaving each stage.
+- [x] Recover both players at the Service Gate after capture without repeating the tutorial.
+- [x] Check safe and risky simulated noise. Live voice remains open in D07.
+- [x] Restart from victory, finish again and check mouse controls and focus pause.
+- [ ] Visually inspect both panes, patrol light, shadows and menus on the presentation machine. Listen to the cues and check the physical keyboard with both players.
 
 ## Handoff for the next agent
 
@@ -76,4 +79,4 @@ Work down the checklist in order unless a task can be picked up without its pred
 2. Before checking off a task, run its acceptance check. Add the changed files or revision, how it was verified, and any remaining gap. Update `Last updated`, `Current state`, and `Next task`. Mark release checks only after they run on the current demo build.
 3. Keep the latest useful handoff below. Include the latest verified run, any blockers, and the next concrete action so another agent can resume without the original chat.
 
-**Latest handoff · 13 December 2026** — Tested the Navigator’s route through both doorways and verified the camera merges, frames both players, and splits again as they separate. Start D02 with a Navigator-only map and role-checked interactions. Keep private clues on a player-specific overlay so the shared camera can show both players without displaying the Navigator’s clue to the other player.
+**Latest handoff · 13 December 2026** — Branch `codex/escape-checkpoint`. The [README](README.md) contains launch, test and package commands. Keep the executable, matching PCK and `demo/session.py` together. Play the route on the target display, then record the three first-time pairs. Use V/U only to demonstrate noise investigation.

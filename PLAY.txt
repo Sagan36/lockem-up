@@ -1,0 +1,43 @@
+LOCK’EM UP   /   Two players, one keyboard
+
+Linux x86_64
+Extract the entire ZIP. Open the LockemUp folder and run ./LockemUp.x86_64
+Keep LockemUp.pck and demo/session.py next to the executable as supplied.
+If your archive manager removed execute permission, run
+chmod +x LockemUp.x86_64
+The game needs Python 3.8+ (python3 on PATH) and OpenGL 3.3 support.
+Godot is included. No network, microphone or Python packages are needed.
+
+ENTER   Start or resume     ESC   Pause       F11   Full screen
+F2      Toggle effects      R     Restart from pause or after winning
+X       Quit from a menu
+
+PLAYER 1   NAVIGATOR
+WASD moves. Hold Q or Ctrl to crouch. M shows or hides your tattoo.
+Press C and pick 1 triangle, 2 circle, 3 square or 4 NOW.
+Hold E on lever A.
+
+PLAYER 2   SMUGGLER
+Use the arrows or Num 8 / 4 / 5 / 6 to move. Hold Shift or Num . to crouch.
+Enter or Num 0 opens the orange panel. Use J / K / L or Num 1 / 2 / 3
+for triangle, circle and square. You can also click a symbol.
+To reply, press P or Num + and pick a symbol. I or Num 9 signals NOW.
+Hold Enter or Num 0 on lever B. Enable Num Lock for the keypad layout.
+
+ESCAPE
+1. Stand where you can see each other through the bars. The Navigator
+   reads the tattoo and sends one symbol at a time. The Smuggler enters
+   the matching symbols. A wrong code clears the panel.
+2. Walk down onto the two lever pads and hold both controls together
+   for one full second. Walk down through the gates, then meet in the
+   middle of the corridor. Both players must be on the green pad.
+3. At the Service Gate, move down past the solid screen. Crouch in the
+   cells to hide from the beam. The guard can still catch you up close.
+   Stay crouched until the patrol has moved away from your gate, then
+   stand and cross quickly. Move below the patrol before turning inwards.
+   Getting caught resets both players at the current checkpoint.
+
+V and U simulate noise from the two players. Watch for INVESTIGATING.
+This is a noise test, not live voice chat. Both puzzles work in silence.
+
+Credits and terms are in references.md and Godot-LICENSE.txt.

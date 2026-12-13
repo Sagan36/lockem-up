@@ -19,3 +19,11 @@ The publisher identifies these models as made with AI tools and releases them un
 | Cell wall with bars | `cell-bars.glb` forms the shared partition and both cell fronts. Godot scales sections to fit around the corridor doorways. | 3D Assets. [Asset page](https://3dassets.dev/assets/prison-complex-builder-cell-wall-with-bars-4b3bf102) · [GLB download](https://cdn.3dassets.dev/assets/25584/v1/model.glb) |
 | Cell bunk | `cell-bunk.glb` furnishes both bays. The Python session supplies movement collision. | 3D Assets. [Asset page](https://3dassets.dev/assets/prison-complex-builder-cell-bunk-7838538a) · [GLB download](https://cdn.3dassets.dev/assets/25595/v1/model.glb) |
 | Toilet sink combo | `toilet-sink.glb` furnishes both bays. The Python session supplies movement collision. | 3D Assets. [Asset page](https://3dassets.dev/assets/prison-complex-builder-toilet-sink-combo-446d20fd) · [GLB download](https://cdn.3dassets.dev/assets/25597/v1/model.glb) |
+
+## Checkpoint demo
+
+- **Quaternius characters**. The Navigator and Smuggler still use the original GLBs listed above. `demo/crouch.gd` layers a crouch pose over the walk and idle animations. The patrol reuses the Man model and its walk and idle animations with a dark uniform and a cap built in `demo/wing.gd`. The two source models are unchanged.
+- **Prison Complex Builder**. The concrete wall also forms the opaque part of the central divider. The same source and CC0 terms apply.
+- **Godot Engine 4.8**. The Linux package includes the unmodified portable x86_64 executable from the [Godot Engine contributors](https://godotengine.org/download/archive/4.8-stable/) ([direct Linux download](https://downloads.godotengine.org/?version=4.8&flavor=stable&slug=linux.x86_64.zip&platform=linux.64)). The file is renamed to `LockemUp.x86_64` and loads the adjacent PCK. [MIT license](https://godotengine.org/license/). `scripts/notices.gd` writes the engine's full license and bundled third-party notices to `Godot-LICENSE.txt` in the package.
+
+The tally icon, station geometry, signal shapes, interface and synthesized sound cues were created for this demo.
