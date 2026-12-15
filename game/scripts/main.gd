@@ -1,12 +1,12 @@
 extends Node
 
-const Controls := preload("res://demo/controls.gd")
-const Overlay := preload("res://demo/overlay.gd")
-const Wing := preload("res://demo/wing.gd")
-const Cues := preload("res://demo/cues.gd")
-const Lobby := preload("res://demo/lobby.gd")
-const Online := preload("res://demo/online.gd")
-const Voice := preload("res://demo/voice.gd")
+const Controls := preload("res://scripts/controls.gd")
+const Overlay := preload("res://scripts/ui/overlay.gd")
+const Wing := preload("res://scripts/world/wing.gd")
+const Cues := preload("res://scripts/audio/cues.gd")
+const Lobby := preload("res://scripts/online/lobby.gd")
+const Online := preload("res://scripts/online/online.gd")
+const Voice := preload("res://scripts/audio/voice.gd")
 const CAMERA_OFFSET := Vector3(0, 14, 11)
 const MERGE_DISTANCE := 5.1
 const SPLIT_DISTANCE := 6.2
@@ -172,10 +172,11 @@ func start_session() -> void:
 	state = {"mode": "loading"}
 	hud.state = {}
 	hud.queue_redraw()
-	var script := ProjectSettings.globalize_path("res://demo/session.py")
 	# Python cannot read inside a PCK. A packaged build ships a sidecar script.
-	if not FileAccess.file_exists("res://project.godot"):
-		script = OS.get_executable_path().get_base_dir().path_join("demo/session.py")
+	var script := OS.get_executable_path().get_base_dir().path_join("demo/session.py")
+	if FileAccess.file_exists("res://project.godot"):
+		var project_file := ProjectSettings.globalize_path("res://project.godot")
+		script = project_file.get_base_dir().get_base_dir().path_join("server/session.py")
 	var python := "python" if OS.get_name() == "Windows" else "python3"
 	var child := OS.execute_with_pipe(python, PackedStringArray(["-u", script]), false)
 	if child.is_empty():
@@ -210,11 +211,11 @@ func _physics_process(delta: float) -> void:
 		apply_snapshot(value)
 		pending = false
 	if not OS.is_process_running(pid):
-		fail("Session closed. Check Python 3 and demo/session.py.")
+		fail("Session closed. Check Python 3 and the session script.")
 		return
 	if pending or state.mode == "loading":
 		if Time.get_ticks_msec() > deadline:
-			fail("Session timed out. Check Python 3 and demo/session.py.")
+			fail("Session timed out. Check Python 3 and the session script.")
 			return
 	if state.mode == "loading":
 		return

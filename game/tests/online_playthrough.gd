@@ -1,6 +1,6 @@
 extends SceneTree
 # Two real game clients, each receiving only its own keyboard events.
-# Start demo/server.py first. Pass -- <url> to exercise another server.
+# Start server/server.py first. Pass -- <url> to exercise another server.
 
 const NAV := "Navigator"
 const SMUG := "Smuggler"
@@ -109,7 +109,7 @@ func escape(stage: int) -> void:
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var url := args[0] if not args.is_empty() else "ws://127.0.0.1:8765"
-	var scene := load("res://demo/main.tscn") as PackedScene
+	var scene := load("res://scenes/main.tscn") as PackedScene
 	host = scene.instantiate()
 	guest = scene.instantiate()
 	root.add_child(host)

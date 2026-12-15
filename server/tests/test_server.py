@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock, patch
 
 from websockets.asyncio.client import connect
 
-from demo.server import Lobby, Match, PCM, listen
-from demo.session import NAV, SMUG, Player
+from server.server import Lobby, Match, PCM, listen
+from server.session import NAV, SMUG, Player
 
 
 VOICE = PCM.pack(*([2048, -2048] * 160))
@@ -69,7 +69,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(code, self.lobby.rooms)
 
     async def test_invite_expires(self):
-        with patch("demo.server.INVITE_TIMEOUT", 0.05):
+        with patch("server.server.INVITE_TIMEOUT", 0.05):
             host = await self.client(type="create")
             code = (await receive(host))["code"]
             self.assertIn("expired", (await receive(host))["message"])

@@ -1,6 +1,6 @@
 # Godot editor cache, generated Android builds, and exports
 .godot/
-/android/
+/game/android/
 /build/
 /dist/
 /exports/

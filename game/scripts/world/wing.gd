@@ -1,6 +1,6 @@
 extends Node3D
 
-const Crouch := preload("res://demo/crouch.gd")
+const Crouch := preload("res://scripts/world/crouch.gd")
 const NAV := "Navigator"
 const SMUG := "Smuggler"
 const ROLE_COLORS := {NAV: Color("64f1d2"), SMUG: Color("ffb662")}

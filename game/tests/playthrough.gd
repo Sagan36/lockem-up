@@ -147,7 +147,7 @@ func mouse_run() -> void:
 
 
 func run() -> void:
-	game = load("res://demo/main.tscn").instantiate()
+	game = load("res://scenes/main.tscn").instantiate()
 	root.add_child(game)
 	await until(func(): return game.state.get("mode") == "start", "Startup", 480)
 	for numeric in [true, false]:

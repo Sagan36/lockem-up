@@ -2,7 +2,7 @@ extends SceneTree
 
 # Substitute a tone for the physical mic. Exercise Godot's audio buses, the
 # packet format, distance gain, and playback without recording the tester.
-const Voice := preload("res://demo/voice.gd")
+const Voice := preload("res://scripts/audio/voice.gd")
 var voice := Voice.new()
 var packets: Array[PackedByteArray] = []
 var failed := false
@@ -42,7 +42,7 @@ func run() -> void:
 	var output := AudioEffectCapture.new()
 	output.buffer_length = 0.5
 	AudioServer.add_bus_effect(0, output)
-	var cues := preload("res://demo/cues.gd").new()
+	var cues := preload("res://scripts/audio/cues.gd").new()
 	voice.mic.stream = cues.synth([440], 0.22)
 	cues.free()
 	voice.set_talking(true)

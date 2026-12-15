@@ -10,12 +10,12 @@ staging=$(mktemp -d "$PWD/build/linux-XXXXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
 game="$staging/LockemUp"
 mkdir -p "$game/demo"
-"$godot_bin" --headless --path . --import
-"$godot_bin" --headless --path . --export-pack Linux "$game/LockemUp.pck"
-"$godot_bin" --headless --path . --script res://scripts/notices.gd -- "$game/Godot-LICENSE.txt"
+"$godot_bin" --headless --path game --import
+"$godot_bin" --headless --path game --export-pack Linux "$game/LockemUp.pck"
+"$godot_bin" --headless --path game --script "$PWD/tools/notices.gd" -- "$game/Godot-LICENSE.txt"
 install -m 755 "$godot_bin" "$game/LockemUp.x86_64"
-cp demo/session.py "$game/demo/"
-cp PLAY.txt references.md "$game/"
+cp server/session.py "$game/demo/"
+cp docs/PLAY.txt references.md "$game/"
 test -s "$game/LockemUp.pck"
 test -s "$game/Godot-LICENSE.txt"
 (cd "$staging" && zip -q -r LockemUp-Linux.zip LockemUp)

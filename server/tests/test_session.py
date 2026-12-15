@@ -2,7 +2,7 @@
 import itertools
 import unittest
 
-from demo.session import (EXIT, HZ, LEVERS, NAV, PANEL, SIGNALS, SMUG, SYMBOLS,
+from server.session import (EXIT, HZ, LEVERS, NAV, PANEL, SIGNALS, SMUG, SYMBOLS,
                           Player, Session, can_stand)
 
 
