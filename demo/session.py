@@ -1,4 +1,4 @@
-"""Authoritative, fixed-step local co-op simulation. The only transport is stdio."""
+"""Fixed-step co-op simulation shared by the local stdio runner and online rooms."""
 
 import json
 import math

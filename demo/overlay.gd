@@ -25,6 +25,8 @@ const EXIT_BUTTON := Rect2(844, 545, 180, 50)
 var state := {}
 var muted := false
 var error_message := ""
+var online_role := ""
+var voice_status := "Hold V to talk"
 var bold := FontVariation.new()
 var hover := ""
 var blink := {NAV: 0.0, SMUG: 0.0}
@@ -38,9 +40,9 @@ func _ready() -> void:
 
 
 func update_state(next: Dictionary) -> void:
-	if not state.is_empty():
+	if state.has("hud"):
 		for role: String in blink:
-			if next.hud[role].count > state.hud[role].count:
+			if next.hud[role].get("count", 0) > state.hud[role].get("count", 0):
 				blink[role] = 0.72
 	state = next
 	queue_redraw()
@@ -59,11 +61,11 @@ func button_at(pos: Vector2) -> String:
 	if state.mode == "play":
 		if state.caught:
 			return ""
-		var role := NAV if pos.x < 640 else SMUG
+		var role := role_at(pos.x)
 		var me: Dictionary = state.hud[role]
 		if me.select or (role == SMUG and me.active):
 			var count := 4 if me.select else 3
-			var start := (320 if role == NAV else 960) - 74 * count
+			var start := (640 if online_role else (320 if role == NAV else 960)) - 74 * count
 			for i in count:
 				if Rect2(start + i * 148 + 7, 488, 134, 43).has_point(pos):
 					return CHOICES[i]
@@ -73,10 +75,18 @@ func button_at(pos: Vector2) -> String:
 	if START_BUTTON.has_point(pos):
 		return "restart" if state.mode == "won" else "play"
 	if EXIT_BUTTON.has_point(pos):
-		return "quit"
+		return "leave" if online_role else "quit"
 	if RESET_BUTTON.has_point(pos):
+		if state.mode == "start":
+			return "online"
 		return "restart" if state.mode == "paused" else "sound"
 	return ""
+
+
+func role_at(x: float) -> String:
+	if online_role:
+		return online_role
+	return NAV if x < 640 else SMUG
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -85,7 +95,7 @@ func _gui_input(event: InputEvent) -> void:
 		mouse_default_cursor_shape = CURSOR_ARROW if hover.is_empty() else CURSOR_POINTING_HAND
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and hover != "":
 			if hover in CHOICES:
-				choice.emit(NAV if event.position.x < 640 else SMUG, hover)
+				choice.emit(role_at(event.position.x), hover)
 			else:
 				menu_action.emit(hover)
 		queue_redraw()
@@ -143,14 +153,18 @@ func _draw() -> void:
 		center("LOCK’EM UP", 0, 332, 1280, 46, TEXT, true)
 		center("Starting local co-op…" if error_message.is_empty() else error_message, 0, 390, 1280, 20, GOLD)
 		if error_message != "":
-			center("ESC   Quit", 0, 442, 1280, 16, HINT)
+			center("ESC   Back", 0, 442, 1280, 16, HINT)
 		return
 	if state.mode != "play":
 		menu()
 		return
 	header()
-	for i in 2:
-		role_hud(i)
+	if online_role:
+		role_hud(0 if online_role == NAV else 1)
+		online_hud()
+	else:
+		for i in 2:
+			role_hud(i)
 	if state.caught:
 		rect(0, TOP, 1280, BOTTOM - TOP, Color("260d16ad"))
 		rect(372, 240, 536, 133, INK)
@@ -194,15 +208,31 @@ func header() -> void:
 	text("ESC   Pause", 1164, 36, 15, GOLD if hover == "pause" else HINT)
 
 
+func online_hud() -> void:
+	var me: Dictionary = state.hud[online_role]
+	var partner := SMUG if online_role == NAV else NAV
+	var tint := TEAL if online_role == NAV else ORANGE
+	rect(640, BOTTOM, 640, 720 - BOTTOM, CARD)
+	rect(640, BOTTOM, 640, 3, tint)
+	rect(640, 577, 2, 120, BORDER)
+	text("PROXIMITY VOICE", 674, 593, 18, tint, true)
+	text(voice_status, 674, 630, 21, TEXT, true)
+	var distance := "Within earshot" if state.sight else "Muffled by cover"
+	if not state.range:
+		distance = "Out of range"
+	text(partner + "   /   " + distance, 674, 657, 16, HINT)
+	text("The guard can hear you" if me.risk else "Outside guard hearing range", 674, 696, 16, RED if me.risk else HINT)
+
+
 func role_hud(i: int) -> void:
 	var first := i == 0
 	var role := NAV if first else SMUG
 	var me: Dictionary = state.hud[role]
-	var x := i * 640
+	var x := 0 if online_role else i * 640
 	var tint := TEAL if first else ORANGE
 	rect(x, BOTTOM, 640, 720 - BOTTOM, CARD)
 	rect(x, BOTTOM, 640, 3, tint)
-	if i == 1:
+	if i == 1 and not online_role:
 		rect(639, BOTTOM, 2, 720 - BOTTOM, INK)
 	rect(x + 22, 573, 36, 25, tint)
 	center("P%d" % (i + 1), x + 22, 592, 36, 16, INK, true)
@@ -224,17 +254,22 @@ func role_hud(i: int) -> void:
 	text(detail[1], x + 22, 655, 16, HINT, false, 597)
 	rect(x + 22, 669, 596, 1, BORDER)
 	text("Sight clear" if state.sight else "Sight blocked", x + 22, 699, 15, TEAL if state.sight else RED)
-	text("In voice range" if state.range else "Out of range", x + 155, 699, 15, HINT)
-	var noise := "V" if first else "U"
-	var risk := "audible" if me.risk else "safe"
-	text(("%s  Noise test  /  %s" % [noise, risk]) if not me.noise else "Making noise", x + 316, 699, 15, RED if me.risk else HINT)
-	text("C  Signal" if first else "P  Signal", x + 539, 699, 15, tint, true)
+	if online_role:
+		text("WASD  Move      Q  Crouch      E  Use", 161, 699, 15, HINT)
+		x = 320 # Centre the in-world signal and feedback prompts.
+	else:
+		text("In voice range" if state.range else "Out of range", x + 155, 699, 15, HINT)
+		var noise := "V" if first else "U"
+		var risk := "audible" if me.risk else "safe"
+		text(("%s  Noise test  /  %s" % [noise, risk]) if not me.noise else "Making noise", x + 316, 699, 15, RED if me.risk else HINT)
+	var signal_key := "C" if first or online_role else "P"
+	text(signal_key + "  Signal", 539 if online_role else x + 539, 699, 15, tint, true)
 	if me.select or (not first and me.active):
 		choice_bar(x, first, me.select)
 	if first and not me.clue.is_empty():
-		slots(x, "TATTOO   /   PRIVATE", me.clue, tint)
+		slots(0, "TATTOO   /   PRIVATE", me.clue, tint)
 	if not first and not state.armed:
-		slots(x, "PANEL   /   %d OF %d" % [me.slots.size(), int(state.length)], me.slots, tint)
+		slots(640, "PANEL   /   %d OF %d" % [me.slots.size(), int(state.length)], me.slots, tint)
 	if me.feedback != "":
 		var bad: bool = me.feedback.begins_with("Blocked") or me.feedback.begins_with("Wrong") or me.feedback.begins_with("Released")
 		var at := 391 if me.select or (not first and me.active) else 485
@@ -245,12 +280,12 @@ func role_hud(i: int) -> void:
 
 
 func instructions(first: bool, me: Dictionary) -> Array:
-	var hold := "E" if first else "Enter / Num 0"
-	var crouch := "Ctrl or Q" if first else "Shift"
+	var hold := "E" if first or online_role else "Enter / Num 0"
+	var crouch := "Ctrl or Q" if first or online_role else "Shift"
 	if me.seen:
 		return ["Spotted!  Keep moving through the gate." if state.open else "Spotted!  Hold %s to crouch." % crouch, "Get away from the guard and out of the yellow beam."]
 	if me.select:
-		return ["Pick one signal to send", "Press C again to cancel." if first else "Press P or Num + again to cancel."]
+		return ["Pick one signal to send", "Press C again to cancel." if first or online_role else "Press P or Num + again to cancel."]
 	if state.open:
 		if me.exit:
 			return ["Stay here until your partner arrives.", "Both players must stand on the green pad."]
@@ -276,10 +311,10 @@ func instructions(first: bool, me: Dictionary) -> Array:
 			return ["Press M to read your tattoo.", "Use WASD to move. Only you can see the code."]
 		return ["Press C and choose a symbol.", "Send the code in order, one symbol at a time.  M  Hide tattoo"]
 	if me.active:
-		return ["Enter each symbol your partner sends.", "Use J / K / L or Num 1 / 2 / 3. A wrong code clears every slot."]
+		return ["Enter each symbol your partner sends.", "Use 1 / 2 / 3. A wrong code clears every slot." if online_role else "Use J / K / L or Num 1 / 2 / 3. A wrong code clears every slot."]
 	if me.panel:
-		return ["Press Enter or Num 0 to use the panel.", "Wait for your partner’s signal, then match the symbol."]
-	return ["Move to the orange panel.", "Use arrows or Num 8 / 4 / 5 / 6.  Hold Shift to crouch."]
+		return ["Press %s to use the panel." % hold, "Wait for your partner’s signal, then match the symbol."]
+	return ["Move to the orange panel.", "Use WASD to move. Hold Q to crouch." if online_role else "Use arrows or Num 8 / 4 / 5 / 6.  Hold Shift to crouch."]
 
 
 func slots(x: int, title: String, symbols: Array, tint: Color) -> void:
@@ -299,12 +334,12 @@ func choice_bar(x: int, first: bool, sending: bool) -> void:
 	var n := 4 if sending else 3
 	var width := 148 * n
 	var start := x + 320 - width * 0.5
-	var keys := ["1", "2", "3", "4"] if first else ["J / 1", "K / 2", "L / 3", "I / 9"]
+	var keys := ["1", "2", "3", "4"] if first or online_role else ["J / 1", "K / 2", "L / 3", "I / 9"]
 	rect(start, 452, width, 87, Color("0d151ef7"))
 	center("SEND SIGNAL" if sending else "ENTER CODE", start, 478, width, 14, tint, true)
 	for j in n:
 		var offset := start + j * 148
-		var hovered: bool = hover == CHOICES[j] and (get_local_mouse_position().x < 640) == first
+		var hovered: bool = hover == CHOICES[j] and (online_role != "" or (get_local_mouse_position().x < 640) == first)
 		rect(offset + 7, 488, 134, 43, BORDER if hovered else CARD)
 		center(keys[j], offset + 13, 516, 54, 17, tint, true)
 		mark(CHOICES[j], offset + 100, 510, 12, TEXT)
@@ -327,7 +362,7 @@ func menu() -> void:
 	var won: bool = state.mode == "won"
 	logo(260, 120, 1.65, GOLD)
 	text("ESCAPED" if won else ("PAUSED" if paused else "LOCK’EM UP"), 329, 163, 55, TEXT, true)
-	text("LOCAL CO-OP    /    2 PLAYERS", 782, 148, 16, GOLD, true)
+	text("ONLINE   /   " + online_role.to_upper() if online_role else "CO-OP    /    2 PLAYERS", 782, 148, 16, GOLD, true)
 	if won:
 		text("Both prisoners made it out.", 256, 214, 24, TEAL, true)
 		rect(256, 250, 768, 157, CARD)
@@ -351,14 +386,24 @@ func menu() -> void:
 				["WASD    Move       Ctrl / Q    Crouch", "M    Read the tattoo", "C    Signal, then 1 / 2 / 3 / 4", "E    Hold lever A"],
 				["Arrows or Num 8 / 4 / 5 / 6    Move", "Enter / Num 0    Panel or lever B", "J / K / L   or   Num 1 / 2 / 3    Code", "P    Signal       Shift    Crouch"],
 			]
+			if online_role:
+				lines[1] = ["WASD    Move       Ctrl / Q    Crouch", "E    Open panel or hold lever B", "1 / 2 / 3    Enter code", "C    Signal, then 1 / 2 / 3 / 4"]
 			for j in 4:
 				text(lines[i][j], x + 21, 314 + 32 * j, 17, TEXT, false, 337)
 		text("Hold both levers for 1 second. Crouch in the light and avoid the guard.", 256, 472, 18, TEXT, true, 768)
-		text("V / U    Simulate noise near the guard. No microphone is used.", 256, 505, 17, HINT)
-	var primary := "ENTER    Play again" if won else ("ENTER    Resume" if paused else "ENTER    Start escape")
+		var hint := "V / U    Simulate noise near the guard. No microphone is used."
+		if online_role:
+			hint = "Hold V to talk. The guard can hear you. Pausing and restarting affect both players."
+		elif not paused:
+			hint = "Play on one keyboard, or create or join an online room."
+		text(hint, 256, 505, 17, HINT, false, 768)
+	var primary := "ENTER    Play again" if won else ("ENTER    Resume" if paused else "ENTER    Local co-op")
 	menu_button(START_BUTTON, primary, "restart" if won else "play", true)
-	menu_button(RESET_BUTTON, "R    Restart" if paused else ("F2    Sound off" if muted else "F2    Sound on"), "restart" if paused else "sound")
-	menu_button(EXIT_BUTTON, "X    Quit", "quit")
+	if state.mode == "start":
+		menu_button(RESET_BUTTON, "O    Online", "online")
+	else:
+		menu_button(RESET_BUTTON, "R    Restart" if paused else ("F2    Sound off" if muted else "F2    Sound on"), "restart" if paused else "sound")
+	menu_button(EXIT_BUTTON, "X    Leave" if online_role else "X    Quit", "leave" if online_role else "quit")
 	text("F11    Full screen", 256, 627, 14, HINT)
 	if paused:
 		text("F2    Sound off" if muted else "F2    Sound on", 899, 627, 14, HINT)

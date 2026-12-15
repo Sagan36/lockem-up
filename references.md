@@ -27,3 +27,9 @@ The publisher identifies these models as made with AI tools and releases them un
 - **Godot Engine 4.8**. The Linux package includes the unmodified portable x86_64 executable from the [Godot Engine contributors](https://godotengine.org/download/archive/4.8-stable/) ([direct Linux download](https://downloads.godotengine.org/?version=4.8&flavor=stable&slug=linux.x86_64.zip&platform=linux.64)). The file is renamed to `LockemUp.x86_64` and loads the adjacent PCK. [MIT license](https://godotengine.org/license/). `scripts/notices.gd` writes the engine's full license and bundled third-party notices to `Godot-LICENSE.txt` in the package.
 
 The tally icon, station geometry, signal shapes, interface and synthesized sound cues were created for this demo.
+
+## Online server
+
+- **ngrok** by ngrok, Inc. The [server setup guide](README.md#start-a-room-server) describes its optional HTTP tunnel for a temporary public address. [Official agent and downloads](https://ngrok.com/download) · [WebSocket support](https://ngrok.com/docs/gateway/endpoints/http#websockets) · [Terms of service](https://ngrok.com/tos). Users install and run the agent separately. No ngrok code or binaries are modified or bundled.
+
+- **websockets 16.0**, by Aymeric Augustin and contributors. The Python room server in `demo/server.py` and the network tests in `tests/test_server.py` use the unmodified asyncio WebSocket implementation installed via `requirements.txt`. [Release on PyPI](https://pypi.org/project/websockets/16.0/) · [Source](https://github.com/python-websockets/websockets/tree/16.0) · [BSD 3-Clause license and copyright notice](https://github.com/python-websockets/websockets/blob/16.0/LICENSE). The dependency is installed separately with its upstream license and is not included in the Godot client.

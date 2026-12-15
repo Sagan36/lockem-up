@@ -1,9 +1,9 @@
 # Lock’em Up playable demo tracker
 
 - **Checkpoint** — 17 December 2026
-- **Last updated** — 13 December 2026
-- **Current state** — The tutorial and Service Gate are playable from start to shared escape. Linux package tested in headless Godot 4.8. Proximity voice remains a noise simulation.
-- **Next task** — Run the presentation on a real display and keyboard, then run D09 with fresh pairs. D07 remains open.
+- **Last updated** — 15 December 2026
+- **Current state** — Local and online co-op both support the complete escape. Online rooms have invite codes, separate views and push-to-talk voice. Local co-op retains simulated noise.
+- **Next task** — Verify microphone quality and guard reactions with a pair on separate networks, then run D09 with fresh pairs.
 
 Based on *GameDesignDocument_DDJ.pdf*, pp. 1–3. The checkpoint date and gameplay requirements come from the design document. The demo uses local split-screen as requested. The task order, tutorial layout, and treatment of lockpicking below are implementation choices for the demo.
 
@@ -20,8 +20,8 @@ Based on *GameDesignDocument_DDJ.pdf*, pp. 1–3. The checkpoint date and gamepl
 
 ## Run the current build
 
-1. Extract the entire Linux package and run `./LockemUp.x86_64`, or import `project.godot` in Godot 4.8 and press **F5**. The simulation requires Python 3.8+ on PATH.
-2. Press **Enter** to start. P1 uses WASD and P2 uses arrows or the numeric keypad. See [controls and walkthrough](README.md).
+1. Extract the entire Linux package and run `./LockemUp.x86_64`, or import `project.godot` in Godot 4.8 and press **F5**.
+2. Press **O** for [online rooms and voice](README.md#online-rooms). Both players use WASD. Press **Enter** for local co-op with Python 3.8+ on PATH. Local P1 uses WASD and P2 uses arrows or the numeric keypad.
 3. Complete the safe exchange, open the lift gates and enter together. At the Service Gate, move beyond the solid screen before sending signals. Stay crouched inside the cells while the light passes, then cross separately as each route clears.
 
 ## What the demo should play like
@@ -47,7 +47,7 @@ Work down the checklist in order unless a task can be picked up without its pred
 - [x] **D06 · HUD and demo controls** (Checkpoint). Show role-specific prompts, last signal, failed signal, puzzle feedback and shared lever progress. Use text or icons alongside color. Add crouch and an `Esc` menu. Confirm both players can tell what state the gate and guard are in and can restart a run. Add voice range and hearing risk alongside the voice or noise work.
   - Evidence / handoff — `demo/overlay.gd`, `demo/crouch.gd`, `demo/cues.gd`. Checked menu input, HUD state, projection coordinates and stance changes in headless Godot. Feedback includes words and shapes. Visual and audio review on the presentation machine remains.
 - [ ] **D07 · Proximity voice and noise** (Voice). Add push-to-talk on `V`, proximity audio, a hearing-risk cue, and guard investigation of speaking. Check safe and risky voice from both sides of the bars and confirm the guard reaction is shared. If voice slips, use a temporary developer noise-test input to exercise investigation. Keep D07 open until actual voice works.
-  - Evidence / handoff — V and U simulate noise. The HUD shows range, audibility and investigation. Tests cover each role close to and beyond hearing distance. No microphone capture, transmission or playback is implemented.
+  - Evidence / handoff — Online clients capture and relay audio while V is held. The server applies range, cover and guard hearing. A generated tone passed through the Godot audio bus, WSS loopback and partner playback. Tests cover silence, distance, occlusion, investigation and room isolation. Confirm with physical microphones before closing the live voice check.
 - [x] **D08 · Two-player checkpoint walkthrough** (Checkpoint). Verify the launch steps and run fresh split-screen playthroughs using the checklist below. Record the build or revision and results. Prepare a short live walkthrough that shows the two roles, a silent solution and, if ready, one voice-triggered investigation.
   - Evidence / handoff — [Live walkthrough](README.md). `tests/playthrough.gd` drove two complete headless co-op runs, including restart, using the extracted Linux package. One used simulated noise and one capture, the other used signals only and zero captures. No human playtest is implied.
 - [ ] **D09 · First-time playtests** (Validation). Playtest with at least three new pairs, including one signals-only pair. Record completion, time to first successful exchange, missed signals, captures, and requests for help. Aim for two pairs to finish without facilitator help, the signals-only pair to finish both puzzles, and each player to explain their role and when voice is risky. Tune cues or patrol timing if pairs stall.
@@ -79,4 +79,4 @@ The checks below ran against build `59a52323be56` (Linux PCK SHA-256 prefix, God
 2. Before checking off a task, run its acceptance check. Add the changed files or revision, how it was verified, and any remaining gap. Update `Last updated`, `Current state`, and `Next task`. Mark release checks only after they run on the current demo build.
 3. Keep the latest useful handoff below. Include the latest verified run, any blockers, and the next concrete action so another agent can resume without the original chat.
 
-**Latest handoff · 13 December 2026** — Branch `codex/escape-checkpoint`. The [README](README.md) contains launch, test and package commands. Keep the executable, matching PCK and `demo/session.py` together. Play the route on the target display, then record the three first-time pairs. Use V/U only to demonstrate noise investigation.
+**Latest handoff · 15 December 2026** — Branch `codex/online-coop`. Two Godot clients completed the tutorial and Service Gate over local WSS with synthesized voice. The local walkthrough passed with both keyboard layouts. See the [README](README.md) for server, test and package commands. The server is a separate process shared by both online clients.

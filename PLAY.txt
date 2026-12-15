@@ -1,12 +1,25 @@
-LOCK’EM UP   /   Two players, one keyboard
+LOCK’EM UP   /   Online or local co-op
 
 Linux x86_64
 Extract the entire ZIP. Open the LockemUp folder and run ./LockemUp.x86_64
 Keep LockemUp.pck and demo/session.py next to the executable as supplied.
 If your archive manager removed execute permission, run
 chmod +x LockemUp.x86_64
-The game needs Python 3.8+ (python3 on PATH) and OpenGL 3.3 support.
-Godot is included. No network, microphone or Python packages are needed.
+Godot is included. The game needs OpenGL 3.3 support.
+
+ONLINE   /   Press O
+Use the same wss:// room server on both machines. The prefilled loopback
+address is for a server running on this computer. The server operator can
+find hosting instructions in the source repository's README.md.
+Navigator selects Create room. Smuggler enters the six-character code
+and selects Join room. The invitation is valid for ten minutes.
+Both use WASD, Q to crouch, E for panel or lever, C then 1/2/3/4 to signal.
+Navigator reads the tattoo with M. Smuggler enters the code with 1/2/3.
+Hold V to talk. Speech fades with distance and attracts nearby guards.
+Esc pauses for both players. X from pause or victory leaves the room.
+
+LOCAL   /   Press Enter
+Local co-op needs Python 3.8+ (python3 on PATH) and works offline.
 
 ENTER   Start or resume     ESC   Pause       F11   Full screen
 F2      Toggle effects      R     Restart from pause or after winning
@@ -37,7 +50,7 @@ ESCAPE
    stand and cross quickly. Move below the patrol before turning inwards.
    Getting caught resets both players at the current checkpoint.
 
-V and U simulate noise from the two players. Watch for INVESTIGATING.
-This is a noise test, not live voice chat. Both puzzles work in silence.
+In local co-op V and U simulate noise. Watch for INVESTIGATING.
+Both puzzles work in silence.
 
 Credits and terms are in references.md and Godot-LICENSE.txt.

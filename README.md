@@ -1,12 +1,45 @@
 # Lock’em Up
 
-A local stealth escape for two people sharing a keyboard. The Navigator sees a code. The Smuggler enters it. Both have to hold their levers for one second and reach the same exit.
+A stealth escape for two people, online or sharing a keyboard. The Navigator sees a code. The Smuggler enters it. Both have to hold their levers for one second and reach the same exit.
 
 ## Play
 
 - **Linux x86_64 package** — extract the whole ZIP and start `./LockemUp.x86_64` from the extracted folder. Leave `LockemUp.pck` and `demo/session.py` in place. If needed, run `chmod +x LockemUp.x86_64`.
 - **Source project** — import `project.godot` in Godot 4.8 and press **F5**. Alternatively, run `godot --headless --import` once and then `godot --path .` at the repository root.
-- **Both** — use Python 3.8+ on PATH (`python3` on Linux, `python` on Windows). The simulation uses only the standard library. The Linux package includes the engine. No server, connection or microphone is required.
+- **Online** — press **O**. Each client needs the game and a connection to the same room server. The server runs the simulation. Voice is optional.
+- **Local** — press **Enter**. This mode needs Python 3.8+ on PATH (`python3` on Linux, `python` on Windows) and uses the standard library. It works offline.
+
+## Online rooms
+
+1. Both players choose **Online** and enter the same server address. The game accepts a secure `wss://` address or converts an `https://` address to WSS. The initial `ws://127.0.0.1:8765` is for testing two clients with a server on one computer.
+2. The Navigator chooses **Create room** and shares the six-character code. The Smuggler enters it and chooses **Join room**. The match starts immediately. The invitation expires after ten minutes or when the host leaves.
+3. Each player gets a full-width camera and their own HUD. The server only sends the tattoo to the Navigator. Both players use **WASD** to move, **Q** to crouch, **E** to interact or hold a lever, **C** then **1 / 2 / 3 / 4** for triangle, circle, square or NOW. Use **M** for the tattoo. At the orange panel, press **E** then **1 / 2 / 3** to enter symbols.
+4. Hold **V** to talk into the default microphone. Releasing V, losing focus, pausing or getting caught stops transmission. Volume drops with distance. Solid cover muffles speech and at 8.5 game units the server stops forwarding it. A guard within 6.5 units can still investigate. The HUD shows microphone status and risk. Both stages work with signals alone.
+5. **Esc** pauses for both players. **R** restarts from pause or victory. **X** from those menus leaves the room for both players. Create a fresh room after a disconnect. Idle rooms close after 15 minutes.
+
+### Start a room server
+
+Run one server for both players from the repository root with Python 3.10+ and the pinned dependency. Keep the process running during play.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python demo/server.py
+```
+
+By default the service listens on loopback. For internet play choose one of these options.
+
+- **Temporary address** — with an authenticated [ngrok agent](https://ngrok.com/docs/gateway/endpoints/http#websockets), run `ngrok http http://127.0.0.1:8765 --inspect=false` in a second terminal. Paste its public HTTPS address into both games. This publishes the room service through ngrok until you stop the tunnel with Ctrl+C.
+- **Your own domain** — use a TLS reverse proxy with WebSocket upgrades to `127.0.0.1:8765`, or start the Python server directly with a publicly trusted certificate as shown below. Make the chosen TCP port reachable and point both clients at `wss://your-domain:8765`. Keep both connections on a single server process because rooms live in memory.
+
+```sh
+.venv/bin/python demo/server.py --host 0.0.0.0 --port 8765 \
+  --cert /path/to/fullchain.pem --key /path/to/privkey.pem
+```
+
+Set `LOCKEM_SERVER` before launching a client to prefill the address. The game accepts plain WS only on loopback. Use a server you trust. TLS terminates at the server or proxy, which can read the audio. The room server relays 20 ms frames of 16 kHz mono PCM in memory and does not record them.
+
+## Local controls
 
 Press **Enter** to start. **Esc** pauses and resumes. **R** restarts from pause or after winning. **F11** toggles full screen, **F2** toggles sound effects, and **X** quits from a menu.
 
@@ -23,7 +56,7 @@ Press **Enter** to start. **Esc** pauses and resumes. **R** restarts from pause 
 
 Use Num Lock for the keypad. You can also click a symbol in an open menu. Each role has a separate HUD, even when the cameras merge. The tattoo is only drawn on the left. Both people can see the same physical screen.
 
-## Short walkthrough
+## Local walkthrough
 
 1. **Cell Block**. Press M on the left. The Navigator presses C and picks the matching symbol. The Smuggler opens the panel with Enter and copies the received symbol using J, K or L. If the code is wrong, the slots clear.
 2. Walk down to A and B. One player sends NOW. Hold E and Enter together until the gates open. Walk through each doorway, then towards the middle of the green lift pad. Both players must enter.
@@ -33,12 +66,14 @@ Use Num Lock for the keypad. You can also click a symbol in an open menu. Each r
 
 ## Verify and package
 
-Run these commands from the repository root. The Godot test drives keyboard events through the main scene, including the Python process.
+Run these commands from the repository root with the server dependency installed. The last test starts two game clients against a running server. To test another address append `-- wss://your-domain:8765` to that command. The audio checks substitute a tone for microphone input.
 
 ```sh
-python3 -m unittest discover -s tests -v
+.venv/bin/python -m unittest discover -s tests -v
 godot --headless --import
 godot --headless --script res://tests/playthrough.gd
+godot --headless --script res://tests/voice_test.gd
+godot --headless --script res://tests/online_playthrough.gd
 ```
 
 To build the Linux ZIP, point `GODOT` at the official standalone Godot 4.8 Linux x86_64 executable. Use the actual binary because the packager copies it into the output alongside the exported PCK and its licenses. This packaging path works without export templates.

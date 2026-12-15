@@ -37,10 +37,12 @@ func synth(notes: Array, duration: float) -> AudioStreamWAV:
 	return voice
 
 
-func compare(old: Dictionary, now: Dictionary) -> void:
+func compare(old: Dictionary, now: Dictionary, role := "") -> void:
 	if muted or now.mode == "paused":
 		return
 	var cue := ""
+	var mine: String = role if role else "Smuggler"
+	var feedback: String = now.hud[mine].feedback
 	if now.mode == "won" and old.mode != "won":
 		cue = "win"
 	elif now.caught and not old.caught:
@@ -49,11 +51,12 @@ func compare(old: Dictionary, now: Dictionary) -> void:
 		cue = "open"
 	elif (now.armed and not old.armed) or now.stage > old.stage:
 		cue = "accept"
-	elif now.missed > old.missed or (now.hud.Smuggler.feedback.begins_with("Wrong") and old.hud.Smuggler.feedback != now.hud.Smuggler.feedback):
+	elif now.missed > old.missed or (feedback.begins_with("Wrong") and old.hud[mine].feedback != feedback):
 		cue = "error"
 	elif now.sent > old.sent:
 		cue = "signal"
-	elif now.hud.Smuggler.slots.size() > old.hud.Smuggler.slots.size() or (now.hold > 0 and old.hold == 0):
+	elif (now.hud.Smuggler.get("slots", []).size() > old.hud.Smuggler.get("slots", []).size()
+			or (now.hold > 0 and old.hold == 0)):
 		cue = "click"
 	if cue != "":
 		sounds[cue].play()

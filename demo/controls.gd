@@ -32,15 +32,18 @@ func clear() -> void:
 	menu = ""
 
 
-func handle(key: Key, pressed: bool) -> void:
+func handle(key: Key, pressed: bool, online_role := "") -> void:
 	if not pressed:
 		down.erase(key)
 		return
 	if down.has(key):
 		return
-	for role: String in LAYOUT:
-		if LAYOUT[role].has(key):
-			var action: String = LAYOUT[role][key]
+	for layout: String in LAYOUT:
+		if LAYOUT[layout].has(key):
+			var action: String = LAYOUT[layout][key]
+			var role: String = online_role if online_role else layout
+			if online_role and action == "noise":
+				return
 			down[key] = [role, action]
 			if action not in ["left", "right", "up", "down", "crouch", "noise"]:
 				taps[role].append(action)
