@@ -35,3 +35,14 @@ The tally icon, station geometry, signal shapes, interface and synthesized sound
 - **ngrok** by ngrok, Inc. The [server setup guide](README.md#start-a-room-server) describes its optional HTTP tunnel for a temporary public address. [Official agent and downloads](https://ngrok.com/download) · [Direct Windows x86_64 download](https://bin.ngrok.com/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip) · [WebSocket support](https://ngrok.com/docs/gateway/endpoints/http#websockets) · [Terms of service](https://ngrok.com/tos). Users install and run the agent separately. No ngrok code or binaries are modified or bundled.
 
 - **websockets 16.0**, by Aymeric Augustin and contributors. The Python room server in `server/server.py` and the network tests in `server/tests/test_server.py` use the unmodified asyncio WebSocket implementation installed via `server/requirements.txt`. [Release on PyPI](https://pypi.org/project/websockets/16.0/) · [Source](https://github.com/python-websockets/websockets/tree/16.0) · [BSD 3-Clause license and copyright notice](https://github.com/python-websockets/websockets/blob/16.0/LICENSE). The dependency is installed separately with its upstream license and is not included in the Godot client.
+
+## References for the multiplayer 2D plan
+
+These sources inform the [development plan](docs/PLANO_DE_DESENVOLVIMENTO.md). The Kenney packs were reviewed as unmodified ZIPs outside the repository. The entries below record candidates for the 2D prototype.
+
+| Source | Creator or publisher | Project use | License or usage |
+| --- | --- | --- | --- |
+| [Roguelike Modern City](https://kenney.nl/assets/roguelike-modern-city) · [Reviewed ZIP](https://lpc.opengameart.org/sites/default/files/Roguelike%20Modern%20City%20pack.zip) | Kenney | Candidate tileset for the new prison prototype. | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [Roguelike Characters](https://kenney.nl/assets/roguelike-characters) · [Reviewed ZIP](https://lpc.opengameart.org/sites/default/files/Roguelike%20Characters%20pack.zip) | Kenney | Candidate sprite bases for the Navigator, Smuggler and guard. | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [The Escapists](https://www.team17.com/games/the-escapists) | Mouldy Toof Studios and Team17 | Reference for the overhead prison setting and patrol pacing. | Public product page cited for design research. The game's artwork, audio, levels and characters are proprietary. |
+| [Godot 4.8 TileMapLayer](https://docs.godotengine.org/en/4.8/classes/class_tilemaplayer.html) | Juan Linietsky, Ariel Manzur and the Godot Engine community | Technical reference for the planned 2D scenes. | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |

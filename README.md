@@ -108,6 +108,6 @@ build/check/LockemUp/LockemUp.x86_64 --headless --script "$PWD/game/tests/playth
 | `game/` | Godot project and export settings, with `scenes/`, `scripts/`, `assets/` and `tests/`. |
 | `server/` | Shared Python simulation (`session.py`), room server (`server.py`), dependencies and tests. |
 | `tools/` | Tools for packaging the game and writing license notices. |
-| `docs/` | Release play instructions and the [demo tracker](docs/DEMO_TRACKER.md). |
+| `docs/` | Release play instructions, the [demo tracker](docs/DEMO_TRACKER.md) and the [multiplayer 2D development plan](docs/PLANO_DE_DESENVOLVIMENTO.md). |
 
 Generated packages go in `build/`. [Credits](references.md) lists the assets and engine terms.
