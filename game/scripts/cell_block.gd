@@ -6,7 +6,10 @@ const Lobby := preload("res://scripts/online/lobby.gd")
 const Online := preload("res://scripts/online/online.gd")
 const GAME := "cell-block-1"
 const ICONS := {"Triangle": "△", "Circle": "○", "Square": "□"}
-const SECTOR_NAMES := {"cell_block": "CELL BLOCK", "corridor": "CORRIDOR", "courtyard": "COURTYARD"}
+const SECTOR_NAMES := {
+	"cell_block": "CELL BLOCK", "corridor": "CORRIDOR",
+	"courtyard": "COURTYARD", "mess_hall": "MESS HALL",
+}
 
 var controls := Controls.new()
 var lobby := Lobby.new()
@@ -166,7 +169,9 @@ func update_hud() -> void:
 	if hud.in_cell:
 		objective.text = "Leave your cell"
 	elif sector == "courtyard":
-		objective.text = "Explore the courtyard"
+		objective.text = "Follow the path south to the mess hall"
+	elif sector == "mess_hall":
+		objective.text = "Explore the mess hall"
 	elif view.reunited:
 		objective.text = "The courtyard gate is open"
 	elif sector == "corridor":
@@ -200,6 +205,8 @@ func update_hud() -> void:
 	if hints.is_empty():
 		if sector == "courtyard":
 			hints.append("The crate stacks block line of sight")
+		elif sector == "mess_hall":
+			hints.append("The north doorway leads back to the courtyard")
 		elif "Y" in view.doors:
 			hints.append("The passage is open in both directions")
 		elif "A" in view.doors:

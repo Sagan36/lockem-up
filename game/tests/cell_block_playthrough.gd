@@ -166,8 +166,26 @@ func run() -> void:
 	await walk(smuggler, KEY_W, func(): return smuggler.view.position[1] <= 16.4, "Return to the lower corridor")
 	check(smuggler.view.sector == "corridor" and navigator.view.sector == "courtyard", "Players can return independently")
 
+	await walk(navigator, KEY_S, func(): return navigator.view.position[1] >= 27.2, "Go to the south end of the courtyard")
+	await walk(navigator, KEY_D, func(): return navigator.view.position[0] >= 17.8, "Line up at the mess hall doorway")
+	await walk(navigator, KEY_S, func(): return navigator.view.position[1] >= 30.4, "Navigator walks into the mess hall")
+	check(navigator.view.sector == "mess_hall" and smuggler.view.sector == "corridor", "Entering the mess hall updates only that player")
+	check(navigator.heading.text.begins_with("MESS HALL"), "HUD identifies the mess hall")
+
+	await walk(smuggler, KEY_S, func(): return smuggler.view.position[1] >= 19.3, "Smuggler returns to the courtyard")
+	await walk(smuggler, KEY_A, func(): return smuggler.view.position[0] <= 16.0, "Walk around the courtyard crates")
+	await walk(smuggler, KEY_S, func(): return smuggler.view.position[1] >= 27.2, "Reach the south end of the courtyard")
+	await walk(smuggler, KEY_D, func(): return smuggler.view.position[0] >= 17.8, "Approach the mess hall doorway")
+	await walk(smuggler, KEY_S, func(): return smuggler.view.position[1] >= 30.4, "Smuggler walks into the mess hall")
+	check(smuggler.view.sector == "mess_hall", "Smuggler's HUD enters the mess hall sector")
+	await until(func(): return navigator.partner_avatar.visible and smuggler.partner_avatar.visible, "The partners can meet in the mess hall")
+
+	for player: Node2D in [navigator, smuggler]:
+		await walk(player, KEY_W, func(): return player.view.position[1] <= 28.6, "Return from the mess hall to the courtyard")
+		check(player.view.sector == "courtyard", "The mess hall doorway stays open for the return")
+
 	smuggler.leave_room()
 	await until(func(): return navigator.role.is_empty() and navigator.lobby.visible, "Partner leaves and the room closes")
 	if not failed:
-		print("PASS online cells / reunion / independent courtyard views / cover / return")
+		print("PASS online cells / reunion / courtyard cover / mess hall visit / return")
 		quit(0)

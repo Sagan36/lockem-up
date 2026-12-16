@@ -20,9 +20,14 @@ RADIUS = 0.30
 REACH = 1.65
 SIGHT_RANGE = 10
 DOORS = "nsABY"
-PUBLIC_FLOOR = ":+mABYcy"
-OPAQUE_TILES = "#X"
-SOLID_TILES = OPAQUE_TILES + "|=P"
+PUBLIC_FLOOR = ":+mABYcyfh"
+OPAQUE_TILES = "#X "
+SOLID_TILES = OPAQUE_TILES + "|=PTK"
+SECTOR_BY_TILE = {
+    "m": "corridor", "Y": "corridor",
+    "c": "courtyard", "y": "courtyard",
+    "f": "mess_hall", "h": "mess_hall",
+}
 
 
 class Point(NamedTuple):
@@ -188,7 +193,7 @@ class CellBlockSession:
             "game": GAME, "map_version": self.map_version, "role": role,
             "position": player.pos, "prisoners": visible_prisoners,
             "doors": sorted(self.open_doors), "reunited": self.reunited, "hud": hud,
-            "sector": "courtyard" if tile in "cy" else "corridor" if tile in "mY" else "cell_block",
+            "sector": SECTOR_BY_TILE.get(tile, "cell_block"),
         }
         if self.partner_visible():
             result["partner"] = self.players[SMUG if role == NAV else NAV].pos

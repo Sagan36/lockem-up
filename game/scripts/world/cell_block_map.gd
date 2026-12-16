@@ -36,13 +36,17 @@ func build() -> bool:
 	map_version = int(data.version)
 	layout = data.layout
 	tiles.tile_set = make_tileset()
+	var furniture := Node2D.new()
+	add_child(furniture)
 	for y in layout.size():
 		var line: String = layout[y]
 		for x in line.length():
 			var cell := Vector2i(x, y)
 			var mark := line[x]
+			if mark == " ":
+				continue
 			var variant := int((x * 17 + y * 19) % 7 < 2)
-			var index := (2 if mark in [":", "m"] else 0) + variant
+			var index := (2 if mark in [":", "m", "f", "T", "K"] else 0) + variant
 			match mark:
 				"#":
 					var horizontal := x > 0 and ("#=" + DOORS).contains(line[x - 1])
@@ -59,15 +63,33 @@ func build() -> bool:
 					index = SIGNAL_POINT
 				"c":
 					index = YARD_GROUND + variant
-				"y":
+				"y", "h":
 					index = YARD_PATH
 				"X":
 					index = YARD_COVER
+				"T", "K":
+					if x == 0 or line[x - 1] != mark:
+						var end := x + 1
+						while end < line.length() and line[end] == mark:
+							end += 1
+						add_furniture(furniture, cell, end - x, mark == "T")
 			if DOORS.contains(mark):
 				door_cells[cell] = mark
 				index = door_tile(cell, false)
 			tiles.set_cell(cell, 0, atlas_cell(index))
 	return true
+
+
+func add_furniture(layer: Node2D, cell: Vector2i, width: int, is_table: bool) -> void:
+	var origin := Vector2(cell * TILE_SIZE)
+	var length := float(width * TILE_SIZE)
+	var surface := Color("937361") if is_table else Color("748a8a")
+	var edge := Color("be9a78") if is_table else Color("a0b7ae")
+	layer.draw.connect(func() -> void:
+		layer.draw_rect(Rect2(origin + Vector2(1, 2), Vector2(length - 2, 13)), Color("243034"))
+		layer.draw_rect(Rect2(origin + Vector2(2, 3), Vector2(length - 4, 9)), surface)
+		layer.draw_rect(Rect2(origin + Vector2(2, 3), Vector2(length - 4, 1)), edge)
+	)
 
 
 func atlas_cell(index: int) -> Vector2i:

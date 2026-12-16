@@ -12,7 +12,8 @@ Start the room server and open one game instance per player. The game opens dire
 2. Walk along your gallery to the marked tiles by the central bars. Both players need to leave their starting cells before they can see or signal to each other.
 3. The Navigator reads the tattoo with **M** and sends the symbol with **C**, then **1 / 2 / 3**. The Smuggler walks to the panel, presses **E**, and enters the received symbol with **1 / 2 / 3**.
 4. Take the gates at the bottom of both galleries and meet in the lower corridor. When both players arrive, the courtyard gate opens. Walk south to enter the courtyard. The gate stays open for the return trip.
-5. Try going around opposite sides of the crate stacks. Your partner disappears from your view and signals stop when the crates block your line of sight. **Esc** leaves the room.
+5. Try going around opposite sides of the crate stacks. Your partner disappears from your view and signals stop when the crates block your line of sight.
+6. Follow the marked path along the south side of the courtyard to the mess hall. Return through the same doorway or press **Esc** to leave the room.
 
 ## Run from Rider
 

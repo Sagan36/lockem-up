@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "layout": [
     "#####################################",
     "#.....#.....#.....#.....#.....#.....#",
@@ -27,10 +27,19 @@
     "#ccccccccccccccccccccccccccccccccccc#",
     "#cccccccccXXccccccccccccXXcccccccccc#",
     "#cccccccccXXccccccccccccXXcccccccccc#",
-    "#ccccccccccccccccccccccccccccccccccc#",
-    "#ccccccccccccccccccccccccccccccccccc#",
-    "#ccccccccccccccccccccccccccccccccccc#",
-    "#####################################"
+    "#ccccccccccccccccyyccccccccccccccccc#",
+    "#ccccccccccccccccyyccccccccccccccccc#",
+    "#ccccccccccccccccyyccccccccccccccccc#",
+    "#################hh##################",
+    "          #fffffffffffffff#          ",
+    "          #fffffffffffffff#          ",
+    "          #fTTTTfffffTTTTf#          ",
+    "          #fffffffffffffff#          ",
+    "          #fTTTTfffffTTTTf#          ",
+    "          #fffffffffffffff#          ",
+    "          #ffffKKKKKKKffff#          ",
+    "          #fffffffffffffff#          ",
+    "          #################          "
   ],
   "spawns": { "Navigator": [3.5, 3.5], "Smuggler": [33.5, 3.5] },
   "starting_doors": { "Navigator": "n", "Smuggler": "s" },
