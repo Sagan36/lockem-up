@@ -21,6 +21,7 @@ const CHOICES := ["Triangle", "Circle", "Square", "NOW"]
 const START_BUTTON := Rect2(256, 545, 336, 50)
 const RESET_BUTTON := Rect2(607, 545, 220, 50)
 const EXIT_BUTTON := Rect2(844, 545, 180, 50)
+const CELL_BLOCK_BUTTON := Rect2(508, 606, 264, 42)
 
 var state := {}
 var muted := false
@@ -80,6 +81,8 @@ func button_at(pos: Vector2) -> String:
 		if state.mode == "start":
 			return "online"
 		return "restart" if state.mode == "paused" else "sound"
+	if state.mode == "start" and CELL_BLOCK_BUTTON.has_point(pos):
+		return "cell_block"
 	return ""
 
 
@@ -404,6 +407,8 @@ func menu() -> void:
 	else:
 		menu_button(RESET_BUTTON, "R    Restart" if paused else ("F2    Sound off" if muted else "F2    Sound on"), "restart" if paused else "sound")
 	menu_button(EXIT_BUTTON, "X    Leave" if online_role else "X    Quit", "leave" if online_role else "quit")
+	if state.mode == "start":
+		menu_button(CELL_BLOCK_BUTTON, "F3    2D Cell Block", "cell_block")
 	text("F11    Full screen", 256, 627, 14, HINT)
 	if paused:
 		text("F2    Sound off" if muted else "F2    Sound on", 899, 627, 14, HINT)

@@ -19,6 +19,9 @@ var room_address: Label
 var status: Label
 var back_button := Button.new()
 var copy_button := Button.new()
+var title_note := "ONLINE CO-OP"
+var play_hint := "Hold V to talk in game. Nearby guards can hear you."
+var idle_back_caption := "Esc   Back"
 
 
 func _ready() -> void:
@@ -32,7 +35,7 @@ func _ready() -> void:
 	background.color = INK
 	place(self, background, Rect2(0, 0, 1280, 720))
 	label(self, "LOCK’EM UP", Rect2(100, 86, 560, 66), 48, PALE)
-	label(self, "ONLINE CO-OP", Rect2(916, 98, 264, 42), 22, AMBER).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	label(self, title_note, Rect2(916, 98, 264, 42), 22, AMBER).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var rule := ColorRect.new()
 	rule.color = EDGE
 	place(self, rule, Rect2(100, 170, 1080, 1))
@@ -66,7 +69,7 @@ func _ready() -> void:
 	status = label(self, "", Rect2(100, 525, 1080, 48), 17, AMBER)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	button(self, back_button, Rect2(100, 595, 210, 50), "Esc   Back", func(): back.emit())
-	var hint := label(self, "Hold V to talk in game. Nearby guards can hear you.", Rect2(390, 595, 790, 50), 17, DIM)
+	var hint := label(self, play_hint, Rect2(390, 595, 790, 50), 17, DIM)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hide()
 
@@ -126,7 +129,7 @@ func show_form(message := "") -> void:
 	show()
 	form.show()
 	waiting.hide()
-	back_button.text = "Esc   Back"
+	back_button.text = idle_back_caption
 	status.text = message if message else "Use the same wss:// server on both computers. 127.0.0.1 is for testing on one computer."
 
 

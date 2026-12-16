@@ -1,0 +1,43 @@
+{
+  "version": 3,
+  "layout": [
+    "#####################################",
+    "#.....#.....#.....#.....#.....#.....#",
+    "#.....#.....#.....#.....#.....#.....#",
+    "#.....#.....#.....#.....#.....#.....#",
+    "#.....#.....#.....#.....#.....#.....#",
+    "#.....#.....#.....#.....#.....#.....#",
+    "###n#####=#####=#####=#####=#####s###",
+    "#:::::::::::::::::#:::::::::::::::::#",
+    "#:::::::::::::::::#:::::::::::::::::#",
+    "#:::::::::::::::::|:::::P:::::::::::#",
+    "#::::::::::::::::+|+::::::::::::::::#",
+    "#:::::::::::::::::|:::::::::::::::::#",
+    "#:::::::::::::::::|:::::::::::::::::#",
+    "#:::::::::::::::::#:::::::::::::::::#",
+    "###############AA###BB###############",
+    "#mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm#",
+    "#mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm#",
+    "#################YY##################",
+    "#ccccccccccccccccyyccccccccccccccccc#",
+    "#ccccccccccccccccyyccccccccccccccccc#",
+    "#ccccXXccccccccccccccccccccXXccccccc#",
+    "#ccccXXccccccccccXXXcccccccXXccccccc#",
+    "#ccccccccccccccccXXXcccccccccccccccc#",
+    "#ccccccccccccccccccccccccccccccccccc#",
+    "#cccccccccXXccccccccccccXXcccccccccc#",
+    "#cccccccccXXccccccccccccXXcccccccccc#",
+    "#ccccccccccccccccccccccccccccccccccc#",
+    "#ccccccccccccccccccccccccccccccccccc#",
+    "#ccccccccccccccccccccccccccccccccccc#",
+    "#####################################"
+  ],
+  "spawns": { "Navigator": [3.5, 3.5], "Smuggler": [33.5, 3.5] },
+  "starting_doors": { "Navigator": "n", "Smuggler": "s" },
+  "prisoners": {
+    "left_inner": [9.5, 4.5],
+    "left_outer": [15.5, 4.5],
+    "right_inner": [21.5, 4.5],
+    "right_outer": [27.5, 4.5]
+  }
+}

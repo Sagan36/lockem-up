@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 from websockets.asyncio.client import connect
 
+from server.cell_block import GAME as CELL_BLOCK_GAME
 from server.server import Lobby, Match, PCM, listen
 from server.session import NAV, SMUG, Player
 
@@ -114,6 +115,17 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse((await receive(other))["hud"][NAV]["noise"])
         await guest.send(json.dumps({"type": "input", "held": ["noise"]}))
         self.assertIn("invalid", (await receive(host, lambda m: m["type"] == "error"))["message"])
+
+    async def test_cell_block_invite_requires_matching_game(self):
+        host = await self.client(type="create", game=CELL_BLOCK_GAME)
+        code = (await receive(host))["code"]
+        legacy = await self.client(type="join", code=code)
+        self.assertIn("same game version", (await receive(legacy))["message"])
+        guest = await self.client(type="join", code=code, game=CELL_BLOCK_GAME)
+        for socket in (host, guest):
+            ready = await receive(socket)
+            self.assertEqual((ready["type"], ready["game"]), ("ready", CELL_BLOCK_GAME))
+            self.assertNotIn("partner", ready)
 
 
 class ProximityTests(unittest.IsolatedAsyncioTestCase):

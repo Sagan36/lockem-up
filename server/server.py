@@ -1,4 +1,4 @@
-"""Two-player WebSocket service sharing the local demo's authoritative simulation."""
+"""Two-player WebSocket rooms for the legacy demo and the 2D prison."""
 
 import argparse
 import asyncio
@@ -14,8 +14,10 @@ from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 if __package__:
+    from .cell_block import GAME as CELL_BLOCK_GAME, CellBlockSession
     from .session import HZ, NAV, ROOM, SIGNALS, SMUG, VOICE_RANGE, Session
 else:
+    from cell_block import GAME as CELL_BLOCK_GAME, CellBlockSession
     from session import HZ, NAV, ROOM, SIGNALS, SMUG, VOICE_RANGE, Session
 
 
@@ -78,10 +80,12 @@ class Controls:
 
 
 class Match:
+    session_type = Session
+
     def __init__(self, host, guest):
         self.sockets = {NAV: host, SMUG: guest}
         self.controls = {role: Controls() for role in self.sockets}
-        self.session = Session()
+        self.session = self.session_type()
         self.session.tick({"menu": "play"})
         self.menu = ""
         self.last_activity = time.monotonic()
@@ -191,6 +195,23 @@ class Match:
         return reason
 
 
+class CellBlockMatch(Match):
+    session_type = CellBlockSession
+
+    async def publish(self, ready=False):
+        for role, socket in self.sockets.items():
+            view = self.session.view(role)
+            view["type"] = "ready" if ready else "state"
+            await asyncio.wait_for(socket.send(json.dumps(view, separators=(",", ":"))), SEND_TIMEOUT)
+
+    async def voice(self, role, packet, now):
+        # The 2D tutorial uses visual signals. Voice remains in the legacy mode.
+        return
+
+
+ROOM_TYPES = {"": Match, CELL_BLOCK_GAME: CellBlockMatch}
+
+
 class Lobby:
     def __init__(self):
         self.rooms = {}
@@ -198,13 +219,21 @@ class Lobby:
     async def handle(self, socket):
         try:
             message = decode(await asyncio.wait_for(socket.recv(), 10))
+            game = message.get("game", "")
+            if not isinstance(game, str) or game not in ROOM_TYPES:
+                await error(socket, "This server does not support that game version.")
+                return
             if message.get("type") == "create":
-                await self.host(socket)
+                await self.host(socket, game)
                 return
             if message.get("type") == "join" and isinstance(message.get("code"), str):
-                guest = self.rooms.get(message["code"].strip().upper())
-                if not guest or guest.done():
+                room = self.rooms.get(message["code"].strip().upper())
+                if room is None or room[1].done():
                     await error(socket, "Room not found, expired or already full.")
+                    return
+                room_game, guest = room
+                if game != room_game:
+                    await error(socket, "Use the same game version as the host.")
                     return
                 # Claim the seat before yielding. Only the host handler runs
                 # the match and reads game messages from both sockets.
@@ -217,7 +246,7 @@ class Lobby:
         except ConnectionClosed:
             pass
 
-    async def host(self, socket):
+    async def host(self, socket, game):
         if len(self.rooms) >= MAX_ROOMS:
             await error(socket, "Server full. Try again later.")
             return
@@ -226,7 +255,7 @@ class Lobby:
             if code not in self.rooms:
                 break
         guest = asyncio.get_running_loop().create_future()
-        self.rooms[code] = guest
+        self.rooms[code] = game, guest
         closed = asyncio.create_task(socket.wait_closed())
         reason = "Invitation expired. Create a new room."
         try:
@@ -234,7 +263,7 @@ class Lobby:
             await asyncio.wait([closed, guest], timeout=INVITE_TIMEOUT,
                                return_when=asyncio.FIRST_COMPLETED)
             if guest.done():
-                reason = await Match(socket, guest.result()).run()
+                reason = await ROOM_TYPES[game](socket, guest.result()).run()
         finally:
             del self.rooms[code]
             closed.cancel()

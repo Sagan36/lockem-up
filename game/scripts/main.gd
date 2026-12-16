@@ -303,6 +303,8 @@ func on_focus_lost() -> void:
 
 func menu_action(action: String) -> void:
 	match action:
+		"cell_block":
+			get_tree().change_scene_to_file("res://scenes/cell_block.tscn")
 		"online":
 			lobby.show_form()
 		"leave":
@@ -358,6 +360,8 @@ func _input(event: InputEvent) -> void:
 			controls.handle(key, true, online_role)
 	elif key == KEY_O and mode == "start" and pipe == null:
 		menu_action("online")
+	elif key == KEY_F3 and mode == "start" and pipe == null:
+		menu_action("cell_block")
 	elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 		menu_action("restart" if mode == "won" else "play")
 	elif key == KEY_R and mode in ["paused", "won"]:

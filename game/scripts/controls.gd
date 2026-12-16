@@ -4,6 +4,7 @@ extends RefCounted
 # between two physics frames. Held actions are sampled at the simulation rate.
 const NAV := "Navigator"
 const SMUG := "Smuggler"
+const HOLD_ONLY := ["left", "right", "up", "down", "crouch", "noise"]
 const LAYOUT := {
 	NAV: {
 		KEY_A: "left", KEY_D: "right", KEY_W: "up", KEY_S: "down",
@@ -45,7 +46,7 @@ func handle(key: Key, pressed: bool, online_role := "") -> void:
 			if online_role and action == "noise":
 				return
 			down[key] = [role, action]
-			if action not in ["left", "right", "up", "down", "crouch", "noise"]:
+			if action not in HOLD_ONLY:
 				taps[role].append(action)
 			return
 
@@ -53,7 +54,12 @@ func handle(key: Key, pressed: bool, online_role := "") -> void:
 func frame() -> Dictionary:
 	var result := {NAV: {"held": [], "press": taps[NAV]}, SMUG: {"held": [], "press": taps[SMUG]}}
 	for binding: Array in down.values():
-		result[binding[0]].held.append(binding[1])
+		var action: String = binding[1]
+		# Interact can be tapped or held. Menus and symbols only send a press.
+		if action == "use" or action in HOLD_ONLY:
+			var held: Array = result[binding[0]].held
+			if action not in held:
+				held.append(action)
 	if menu != "":
 		result["menu"] = menu
 		menu = ""

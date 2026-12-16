@@ -10,6 +10,7 @@ var socket := WebSocketPeer.new()
 var request := {}
 var deadline := 0
 var playing := false
+var game := ""
 
 
 func connect_room(url: String, code: String) -> void:
@@ -19,6 +20,8 @@ func connect_room(url: String, code: String) -> void:
 		failed.emit("Use a secure wss:// server address. Plain ws:// is only available on this computer.")
 		return
 	request = {"type": "create"} if code.is_empty() else {"type": "join", "code": code}
+	if not game.is_empty():
+		request["game"] = game
 	deadline = Time.get_ticks_msec() + 12000
 	socket.heartbeat_interval = 5.0
 	if socket.connect_to_url(url) != OK:
@@ -54,7 +57,8 @@ func poll() -> void:
 				deadline = now + 610000
 				waiting.emit(value.code)
 			"ready" when not playing:
-				if not value.get("role") in ["Navigator", "Smuggler"] or not value.has("room"):
+				var correct_game: bool = value.has("room") if game.is_empty() else value.get("game") == game
+				if not value.get("role") in ["Navigator", "Smuggler"] or not correct_game:
 					failed.emit("Incompatible game server.")
 					return
 				playing = true
