@@ -2,6 +2,8 @@
 
 A two-player online stealth escape in development. The playable 2D Cell Block starts with two prisoners in separate cells. Finding each other and opening the shared corridor are the first steps towards escaping the prison.
 
+**Getting started on `dev`:** see the [team's setup and play guide (Português)](docs/COMO_EXECUTAR.md) for cloning the project, starting the server and testing with two clients.
+
 ## Play the 2D cell block prototype
 
 Start the room server and open one game instance per player. The game opens directly to the Cell Block lobby. Use `ws://127.0.0.1:8765` in both instances to test on the same computer, or use the same public server address from two computers. The Navigator creates a room and shares the six-character code. The Smuggler joins with that code.
@@ -14,7 +16,7 @@ Start the room server and open one game instance per player. The game opens dire
 
 ## Run from Rider
 
-Open the repository folder in Rider. Run **Lockem Up Server**, then run **Lockem Up** once for each player. To edit scenes in Godot, open `game/project.godot`.
+If you have the local Rider run configurations, open the repository in Rider, run **Lockem Up Server**, then run **Lockem Up** once for each player. For a fresh clone, use the [setup and play guide](docs/COMO_EXECUTAR.md). To edit scenes in Godot, open `game/project.godot`.
 
 For multiplayer, follow [Play with a friend over the internet](#play-with-a-friend-over-the-internet).
 
