@@ -2,6 +2,8 @@
 
 Este guia é para o protótipo 2D da branch `dev`. Cada sala tem dois jogadores, o Navigator e o Smuggler. Se os três quiserem testar juntos, façam rodízio entre as partidas.
 
+Se você já tem o projeto aberto e o servidor rodando, vá direto para [Jogar sozinho como os dois jogadores](#jogar-sozinho-como-os-dois-jogadores).
+
 ## 1. Preparar o projeto
 
 Instale Git, **Godot 4.8 stable (Standard)** e **Python 3.10 ou superior**. Use a mesma versão do Godot que o restante da equipe. A máquina que hospeda as salas precisa do Python para rodar o servidor. Quem só vai abrir o cliente e entrar numa sala já hospedada precisa apenas do jogo.
@@ -42,20 +44,34 @@ Crie o ambiente e instale as dependências na primeira execução. Nas seguintes
 ## 3. Abrir o jogo no Godot
 
 1. Abra o gerenciador de projetos do Godot e escolha **Import**. Selecione `game/project.godot` dentro do clone.
-2. Espere a importação terminar e pressione **F5**. O jogo abre no lobby **Cell Block**. O **F5** executa a cena principal do projeto.
-3. Para testar no mesmo computador, mantenha a primeira janela aberta e inicie uma segunda instância em outro terminal, na raiz do repositório:
+2. Espere a importação terminar e pressione **F5** para executar a cena principal. O jogo abre no lobby **Cell Block**.
 
-   ```sh
-   godot --path game
+## Jogar sozinho como os dois jogadores
+
+Você pode fazer o percurso do bloco de celas até o pátio com **um teclado**, alternando o controle entre duas janelas na mesma máquina.
+
+1. Deixe **um servidor local** rodando conforme a etapa 2. Abra a primeira instância do jogo com **F5**.
+2. Mantenha a primeira instância aberta. Em outro terminal, na raiz do repositório, rode `godot --path game` para abrir a segunda janela. Se o comando `godot` não estiver no PATH, use o executável do Godot pelo caminho completo. No PowerShell, com o Godot instalado pela Steam no caminho padrão:
+
+   ```powershell
+   & 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe' --path game
    ```
 
-   Se `godot` não estiver no PATH, use o caminho completo do executável que você usou para abrir o editor. No PowerShell, por exemplo, `& 'C:\caminho\para\Godot.exe' --path game`. No Linux, coloque o caminho entre aspas.
+   Você também pode usar o comando em dois terminais separados para abrir as duas instâncias em janelas independentes do editor.
 
-## 4. Entrar numa partida
+3. Use **`ws://127.0.0.1:8765`** no campo de endereço dos dois lobbies. Na primeira janela, clique em **Create room** e copie o código de seis caracteres. Essa janela será o **Navigator**. Na segunda, cole o código e clique em **Join room**. Essa janela será o **Smuggler**.
+4. Alterne com **Alt+Tab** ou clicando na janela do personagem que quer mover. **WASD** e **E** funcionam na janela em foco. Deixe o outro personagem no lugar enquanto controla o primeiro.
 
-1. **No mesmo computador**, use `ws://127.0.0.1:8765` nas duas janelas. **Em computadores diferentes**, quem hospeda inicia um túnel conforme as [instruções de jogo pela internet](../README.md#play-with-a-friend-over-the-internet) e envia a URL pública `https://` ou `wss://` ao outro jogador. Os dois usam essa mesma URL no lobby.
-2. O Navigator escolhe **Create room** e passa o código de seis caracteres. O Smuggler digita o código e escolhe **Join room**. A partida começa quando o segundo jogador entra.
-3. Usem **WASD** para mover e **E** para abrir as portas das celas. Junto às grades, o Navigator lê a tatuagem com **M** e sinaliza com **C**, seguido de **1**, **2** ou **3**. O Smuggler usa **E** no painel e escolhe o símbolo recebido. Encontrem-se no corredor inferior para abrir a passagem ao pátio.
+### Percurso solo até o pátio
+
+1. Com o **Navigator**, ande até a porta da cela, abra com **E** e siga até o ponto marcado junto à grade central. Troque para o **Smuggler**, abra a porta da outra cela e leve-o ao ponto marcado do lado oposto da grade.
+2. Volte ao **Navigator**. Pressione **M** para ver a tatuagem, depois **C** e **1**, **2** ou **3** para enviar o símbolo correspondente. Mantenha o Smuggler junto à grade até o sinal chegar.
+3. Troque para o **Smuggler**, vá até o painel, pressione **E** e escolha o símbolo recebido. Isso abre os dois portões no fim das galerias.
+4. Leve um personagem por vez ao corredor inferior. Deixe o primeiro esperando no corredor enquanto traz o segundo. Quando os dois estiverem lá, a porta do pátio abre. Passe os dois pela porta para concluir o percurso.
+
+## Jogar em computadores diferentes
+
+Quem hospeda inicia o servidor e um túnel, conforme as [instruções de jogo pela internet](../README.md#play-with-a-friend-over-the-internet), e envia a URL pública `https://` ou `wss://` ao outro jogador. Os dois usam essa mesma URL no lobby. O Navigator escolhe **Create room** e compartilha o código. O Smuggler digita o código e escolhe **Join room**.
 
 Se a conexão falhar, confirme se o servidor ainda está rodando e se os dois clientes usam o mesmo endereço. `127.0.0.1` aponta para o próprio computador de quem o digita. Se alguém sair ou o convite expirar, crie outra sala e compartilhe o novo código.
 
