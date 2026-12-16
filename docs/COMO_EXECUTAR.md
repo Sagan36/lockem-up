@@ -41,6 +41,8 @@ python3 -m venv .venv
 
 Crie o ambiente e instale as dependências na primeira execução. Nas seguintes, basta rodar o último comando. Quando aparecer `Lock’em Up listening on ws://127.0.0.1:8765`, deixe esse terminal aberto. Para parar o servidor, pressione **Ctrl+C**.
 
+Se o terminal disser que a porta `8765` está ocupada, confira se você já tem um servidor do Lock’em Up aberto. Se precisar subir outro, acrescente `--port 8766` ao comando do servidor e use `ws://127.0.0.1:8766` nos dois lobbies locais.
+
 ## 3. Abrir o jogo no Godot
 
 1. Abra o gerenciador de projetos do Godot e escolha **Import**. Selecione `game/project.godot` dentro do clone.
