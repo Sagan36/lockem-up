@@ -1,130 +1,227 @@
 # Plano de desenvolvimento · Lock’em Up
 
-## Objetivo e escopo
+A dupla encontra uma colher sobre uma mesa do refeitório. Quando dois reclusos discutem e começam uma briga, o guarda vira-se para intervir. Um jogador fica de vigia e sinaliza a abertura. O outro recolhe a colher, guarda-a no inventário e esconde-a debaixo do colchão na cela. Mais tarde, enquanto o parceiro desvia a atenção da patrulha, usa a colher para avançar na escavação. Noutra partida, os dois podem preferir levar madeira a um antigo barco dos guardas, repará-lo e partir juntos.
 
-Construir uma fuga cooperativa online em 2D para dois jogadores, cada um com a sua instância do jogo. A partida decorre numa prisão contínua. Navigator e Smuggler começam separados, trocam informação, abrem acessos e preparam uma das rotas de fuga disponíveis. **A fuga acontece uma única vez, quando ambos atravessam a saída que abriram e estão juntos na mesma zona exterior.** As portas e os puzzles internos alteram o mapa durante a partida.
+**Lock’em Up** é um jogo indie 2D de furtividade e fuga cooperativa online para exatamente dois jogadores. A prisão ocupa uma ilha e funciona como um mapa contínuo. A dupla aprende a rotina, descobre oportunidades e prepara uma saída. As circunstâncias de cada partida mudam o custo e o risco de cada rota. **A fuga só conta quando os dois jogadores escapam juntos pela mesma rota.**
 
-A primeira entrega valida uma rota completa e prepara o estado do mapa para outras rotas de fuga. Inclui os dois papéis, patrulhas, sinais e voz de proximidade. A fuga inteira tem de funcionar só com sinais. A entrega proposta inclui cliente Windows e Linux x86_64, servidor Python e instruções para jogar pela Internet. A versão 2D abre nas salas online e cada jogador usa a sua instância. A demo local fica disponível como referência histórica. Inventário geral, combate e música dinâmica ficam para depois da primeira entrega.
+A ordem de produção é **prisão comum na `dev` → túnel jogável → barco jogável → integração e lançamento**. Cada fase tem uma entrega que se consegue jogar e verificar. As mecânicas e estimativas abaixo são propostas de produção, com valores a validar em jogo.
 
-## Ponto de partida
+**A avaliação do projeto dá mais peso às mecânicas jogáveis.** A prioridade é criar interações que deem aos dois jogadores decisões significativas e tenham consequências no estado da prisão. A história situa a dupla e dá contexto aos espaços e objetos. O esforço de produção vai primeiro para prototipar, testar e afinar as interações, antes de investir em narrativa, sequências cinematográficas ou arte final. [Plano de mecânicas](#5-mecânicas-e-minijogos)
 
-| Já existe na demo | Trabalho da versão 2D |
-| --- | --- |
-| Salas WebSocket para dois jogadores, códigos de convite, papéis separados e voz de proximidade. [Servidor](../server/server.py) · [Cliente online](../game/scripts/online/online.gd) | Preservar o fluxo de sala, versionar as mensagens e gerar no servidor uma vista de jogo para cada papel. O servidor já filtra o HUD privado e ainda envia as posições dos dois jogadores em todas as vistas. |
-| Simulação Python partilhada pelo modo local e pelo servidor online. Duas fases reaproveitam uma planta fixa, um guarda com trajeto linear e um estado global de abertura. [Simulação](../server/session.py) | Passar para uma única planta com IDs de entidades, estados por objeto, patrulhas por percurso e checkpoints de equipa. |
-| Câmaras 3D, geometria e modelos produzidos por `wing.gd`, HUD da demo, ícone e sons sintetizados. [Cliente](../game/scripts/main.gd) · [Cenário](../game/scripts/world/wing.gd) | Construir um mundo 2D e renovar a apresentação completa, preservando a lógica de entrada, lobby e captura de voz que se confirmar reutilizável. |
-| Testes Python e percursos Godot automatizados, configuração de exportação Windows/Linux e script de pacote Linux. [README](../README.md#verify-and-package) · [Tracker da demo](DEMO_TRACKER.md) | Usá-los como referência de regressão. A validação da demo com microfones físicos e pares novos continua pendente no tracker. |
+## 1. Estado do projeto
 
-O plano parte do histórico da branch `feature/multiplayer-2d` e do plano anterior da prisão contínua. O GDD é citado no tracker da demo. O PDF não está no repositório, por isso o percurso detalhado, as quantidades e os limites abaixo são decisões propostas para implementação.
-
-## Percurso e conteúdo da primeira versão
-
-| Ordem | Setor | Cooperação e progressão | Assets que ensinam o setor |
-| --- | --- | --- | --- |
-| 1 | Bloco de celas | A dupla começa em celas opacas, em alas separadas e rodeada por celas ocupadas. Cada jogador abre a sua porta por dentro e explora a sua galeria. O primeiro contacto acontece através das grades entre as galerias. O Navigator transmite um símbolo e o Smuggler usa o painel para abrir os dois portões. Ambos atravessam e encontram-se fisicamente no corredor comum, que levará ao pátio. | Portas de cela, grades que permitem sinais, quatro reclusos NPC, painel de um símbolo, marcações de contacto e indicação da presença do parceiro. |
-| 2 | Pátio e corredores comuns | A chegada dos dois ao corredor abre o portão do pátio em ambos os sentidos. A dupla pode circular pelos lados da cobertura e recuperar contacto visual ao contorná-la. O pátio dá acesso às rotas de serviço e do refeitório à medida que são implementadas. | Piso exterior, passagem pavimentada, pilhas de caixas, sinalética e indicação da direção do guarda. |
-| 3 | Manutenção | O Navigator transmite três símbolos num ponto com linha de visão. O Smuggler confirma cada entrada no painel. O código correto arma duas alavancas. Um segundo de sobreposição abre o Service Gate e permite circular entre manutenção e segurança. | Painel de três ranhuras, confirmação/erro, alavancas A/B, indicador de progresso partilhado e portão. |
-| 4 | Segurança, perímetro e exterior | A equipa observa a patrulha e atravessa a saída que abriu. A rota de serviço usa o portão exterior. A rota do refeitório usa uma passagem escavada depois de recuperar a colher. O primeiro a chegar vê o estado de espera. A chegada conjunta à zona de encontro termina a partida para ambos. | Silhueta do perímetro, portão exterior, passagem escavada, zona de reunião, cones de visão, alerta de deteção e ecrã de vitória. |
-
-O Navigator recebe a parte privada da tatuagem e o Smuggler recebe as interações do painel e do clipe. Cada tarefa com espera dá ao parceiro uma ação clara, como observar o guarda, confirmar um símbolo ou preparar a alavanca. Um código errado limpa a entrada pendente. Soltar uma alavanca antes de completar um segundo repõe o progresso. Pistas partilháveis usam os símbolos já conhecidos, incluindo `NOW` para coordenar o momento de agir.
-
-A planta 2D deve marcar spawns por papel, posições de sinal, portas e condições de abertura, alcance dos controlos, rotas das patrulhas e checkpoints seguros. Pátio e segurança usam a mesma família visual de guarda. A manutenção reutiliza os objetos interativos, com sinalética própria. Cada setor tem um caminho de reentrada que pode ser percorrido depois de aberto.
-
-## Simulação, cenas e rede
-
-- **Mapa comum.** Usar um ficheiro de dados versionado para limites dos setores, colisão, oclusão visual e acústica, spawns, patrulhas, pontos de interação e saída. Usar coordenadas 2D em células e IDs estáveis. Python e Godot leem a mesma revisão. A arte decorativa vive em `TileMapLayer` e as instâncias interativas ligam-se aos IDs do mapa. Uma validação verifica referências, spawns em chão livre, dimensões e alinhamento entre os dados e as cenas. A versão do mapa viaja no início da sessão para detetar builds incompatíveis.
-- **Sessão.** Migrar de fases para estados por porta, item, puzzle e guarda. Guardar o progresso concluído ao abrir a saída das celas, o acesso de serviço e o Service Gate. Uma captura repõe o par nos pontos seguros correspondentes ao progresso mais recente e reinicia a patrulha e o puzzle em curso. Um item de progressão fica disponível no mundo ou no papel que o recolheu após a recuperação. Fechar painéis, limpar ações pendentes e parar o envio de voz durante a captura ou pausa.
-- **Visibilidade e furtividade.** O servidor resolve movimento, visão, alcance de sinal, deteção e ruído a partir da planta. Grades bloqueiam movimento e deixam passar sinais e visão. Paredes opacas bloqueiam visão, e a configuração acústica determina o efeito na voz. O guarda patrulha, suspeita, investiga e retoma a rota. O cliente apresenta a direção e a área visível com a mesma geometria usada pelo servidor. Agachar, usar cobertura e atravessar a zona de visão têm de produzir o resultado anunciado pelos indicadores.
-- **Vistas por papel.** Enviar posição e estado do jogador local, entidades visíveis e eventos partilhados necessários à cooperação. A posição do parceiro só é enviada quando ambos saem das celas e estão dentro do alcance e da linha de visão. Sair desse contacto oculta o parceiro e bloqueia os sinais. Enviar tatuagem, painel e demais estado privado só ao papel autorizado. O servidor gera e guarda a sequência da partida.
-- **Cliente 2D.** Usar `Node2D`, `TileMapLayer` no cenário, `Camera2D` por cliente e HUD em `CanvasLayer` com elementos `Control`. Aplicar estados pelo ID de cada porta, guarda ou item. As animações seguem o estado do servidor. Numa captura ou reinício, atualizar posições e animações em conjunto para evitar mostrar um movimento que já foi desfeito. A manipulação da câmara, os avisos do HUD e os efeitos de som nunca determinam uma regra da partida. [Referência técnica já registada](../references.md#references-for-the-multiplayer-2d-plan)
-- **Rede e fim da sessão.** Preservar criação/entrada de sala e push-to-talk. Versionar o protocolo antes de mudar as mensagens de estado e mostrar um erro claro caso as versões sejam incompatíveis. Validar o tamanho dos estados da prisão completa, tanto na partida como na mensagem inicial. A travessia é validada pelo servidor. O primeiro jogador pode voltar para dentro antes da vitória. A transição para vitória só acontece com a saída aberta e ambos presentes no exterior após a travessia. É emitida uma vez e congela a simulação para ambos. Manter um ecrã de resultado com reinício a partir do zero ou saída para o lobby. Uma desconexão durante o jogo termina a partida atual e informa o parceiro.
-
-## Direção visual
-
-Vista de cima, pixel art e grelha inicial de **16 × 16 px**. Usar `Nearest` no cenário e nos sprites, ampliação inteira nas resoluções em que couber e HUD dimensionado para leitura independente do mapa. Testar a primeira cena com paredes, grades, personagens e texto antes de produzir todos os setores. Usar a referência de *The Escapists* já registada para a leitura do espaço e o ritmo da patrulha. O mapa, as silhuetas finais, a identidade, o HUD e o áudio do Lock’em Up serão produzidos para o jogo. [Referências de design](../references.md#references-for-the-multiplayer-2d-plan)
-
-A regra de leitura é chão e paredes com pouco ruído, interações com contorno e estados reconhecíveis por forma e texto, e guardas com frente visível nas quatro direções. Manter verde-azulado no Navigator e laranja no Smuggler como ponto de partida. Diferenciar os papéis também pela roupa e pelo contorno. Um efeito de alerta nunca pode esconder a personagem, o caminho transitável ou um prompt obrigatório.
-
-## Inventário e produção dos assets
-
-As quantidades são metas iniciais para estimar trabalho. **P0** é obrigatório para a primeira partida publicável. **P1** acrescenta variedade ou acabamento depois de P0 estar integrado e aprovado.
-
-| Prioridade | Família | Entregáveis e quantidade inicial | Dependência e teste de leitura |
-| --- | --- | --- | --- |
-| P0 | Kit estrutural | 1 atlas base com cerca de 48–64 tiles. Pisos de cela, corredor, pátio e exterior, paredes sólidas, cantos, junções, grades, perímetro e transições. Começar com 12–16 peças para fechar uma cela e uma secção de corredor. | Aprovar a escala com o primeiro bloco jogável. Na mesma cena, distinguir parede opaca, grade, cobertura e passagem. |
-| P0 | Objetos e mobiliário | 5 famílias de objetos interativos. Porta/portão fechado e aberto, painel inativo/ativo/erro/aceite, alavanca livre/em uso, fechadura bloqueada/aberta e clipe no mundo/recolhido. Mais 4 props de cenário, como beliche, conjunto sanita/lavatório, armário baixo e caixa de manutenção. | Cada estação precisa de um ID e de estados do servidor. A área de interação e a silhueta da cobertura coincidem com o mapa. |
-| P0 | Navigator e Smuggler | 2 sprites próprios em 4 direções. Por direção, 2 frames em repouso, 4 a andar, 1 agachado parado, 4 a andar agachado e 2 a interagir. Meta de até 52 frames por papel com reutilização onde a silhueta continuar clara. | Aprovar pivô nos pés e poses em tamanho de jogo antes de desenhar as restantes direções. Testar padrões e formas em tons de cinzento. |
-| P0 | Guarda | 1 sprite com 4 direções, 2 frames em repouso, 4 a andar e 2 de reação por direção, até 32 frames. Os estados de suspeita e investigação têm indicador próprio. | Direção do sprite, cone de visão e estado da patrulha mudam em conjunto. |
-| P0 | Sinalética e pistas | 1 placa por setor, marcadores de saída, tatuagem com elementos genéricos, 4 ícones de sinais e variantes de foco/seleção. Reutilizar os mesmos símbolos na tatuagem, no painel e no HUD. | Testar identificação dos símbolos em tamanho final e passagem entre dois jogadores com microfones desligados. |
-| P0 | HUD, menus e identidade | 1 tema de interface, ecrãs de entrada/lobby, pausa e resultado, HUD do papel, ranhuras do painel, progresso das alavancas, estado do microfone e avisos de alcance, risco e captura. Ícone de janela/executável e título próprios. | Verificar foco do teclado, contornos ativos, mensagens longas, tamanhos de janela e leitura sem depender da cor. |
-| P0 | Efeitos visuais | 5 famílias. Cone de visão, suspeita/investigação, confirmação ou falha de sinal, foco de interação e chegada/espera na saída. | Testar o efeito sobre todos os tipos de chão e durante a troca rápida de estados. |
-| P0 | Áudio | Cerca de 10–14 efeitos curtos. Passos normais e agachados, sinal enviado/recebido/bloqueado, confirmação/erro, alavanca, abertura, suspeita, captura e vitória. Controlos distintos para voz e efeitos. | Testar gravação e reprodução com dois microfones físicos. Os efeitos deixam a fala inteligível e o HUD transmite a mesma informação essencial com o som desligado. |
-| P1 | Variação e ambiente | Um conjunto pequeno de desgaste e decoração por setor. Até três ambientes discretos e uma peça musical curta se o teste de voz justificar a mistura. | Integrar depois da rota completa. A decoração mantém livres passagens, objetos e sinais. |
-
-### Kit por setor
-
-| Setor | Peças próprias primeiro | Reutilização |
+| Área | Estado observado | Uso no plano |
 | --- | --- | --- |
-| Celas | Beliche, conjunto sanita/lavatório, grades, porta e painel do tutorial. | Paredes, junções, piso base, alavancas de teste e placas. |
-| Pátio e corredores | Piso exterior, transições, cobertura baixa e placas de direção. | Guarda, paredes, portões, iluminação e indicadores de visão. |
-| Manutenção | Painel de três ranhuras, placas A/B, clipe, fechadura e armário baixo. | Portas, grades, símbolos, alavancas e piso modular. |
-| Segurança e exterior | Silhueta do perímetro, portão final e marca da zona de reunião. | Guarda, piso de pátio com outra combinação, sinalética e efeitos de interação. |
+| Protótipo 2D em `feature/multiplayer-2d` | Revisão `1993700`. O ponto de entrada do Godot 4.8 abre o lobby do Cell Block. Dois clientes entram por código, saem de celas separadas, trocam um símbolo, abrem os portões e reúnem-se para chegar ao pátio. Grades e cobertura já afetam a linha de visão. | Aproveitar o fluxo de sala, a primeira cooperação e a planta partilhada. O pátio é o fim do tutorial e o início da exploração. [Instruções de jogo](../README.md) · [Planta atual](../game/maps/cell_block.json) |
+| Simulação 2D | `CellBlockSession` controla movimento, colisão, portas, sinalização, pista privada e vistas por papel. Há quatro reclusos com movimento ambiente junto às celas. | Estender a simulação em etapas. Guardas com deteção, rotina, inventário, captura, rotas completas e voz de proximidade em 2D estão por fazer. [Simulação](../server/cell_block.py) · [Servidor de salas](../server/server.py) |
+| Demo 2.5D | O tracker documenta a fuga legada pelo Service Gate, as alavancas, a deteção, a recuperação partilhada e a voz. Os testes com tom sintetizado têm evidência registada. Os testes com microfones físicos e pares novos continuam em aberto no tracker. | Usar o comportamento e os testes como referência. O histórico da demo tem critérios próprios. [Demo Tracker](DEMO_TRACKER.md) |
+| Plano do túnel | A branch local `feature/escapar-buraco` tem o plano de execução no commit `d0a257f`. O commit contém documentação. | Aproveitar o desenho de vigilância, recolha, progresso e saída conjunta. Nesta revisão, a escavação começa na cela e o colchão é o ponto seguro para a colher. |
 
-### Pipeline de arte, integração e licenças
+O tracker cita o GDD `GameDesignDocument_DDJ.pdf`. O PDF não foi encontrado nos ficheiros versionados desta cópia. A consulta ao remoto confirmou que a `dev` ainda não existia antes da publicação deste plano. A revisão `1993700` do protótipo 2D é o ponto de partida da branch. A transcrição foi interpretada como um pedido de **acessos da prisão** e **sala da direção**.
 
-1. **Aprovar uma cena de referência.** O bloco inicial contém uma parede com canto, duas grades, uma porta com ambos os estados, as duas silhuetas, um guarda de teste, um painel, um sinal no HUD e um som. Guardar uma captura à escala real e uma imagem com a legenda dos estados para orientar o restante trabalho.
-2. **Produzir primeiro os estados úteis.** Fechar silhuetas e pivôs antes dos ciclos completos. Desenhar chão, paredes e grades antes de decoração. Fazer portas, alavancas e painel em todos os estados antes de criar variantes. Usar as mesmas coordenadas de frames para animações compatíveis e manter o pivô dos pés fixo entre poses.
-3. **Organizar originais e exportações.** Proposta de caminhos em `game/assets/2d/` com `tiles/`, `props/`, `characters/`, `ui/`, `fx/` e `audio/`. Guardar fontes editáveis fora de `game/`, em `art/source/`, para excluir rascunhos do PCK. Usar nomes estáveis como `door_cell_closed.png` e `guard_walk_south`. Registar por família o ficheiro editável, o recurso exportado, dimensões, pivô, ordem dos frames, velocidade e estado correspondente. Para integrar, preferir PNG para sprites e atlas e WAV para efeitos curtos.
-4. **Selecionar fontes antes de importar.** Os packs **Roguelike Modern City** e **Roguelike Characters** da Kenney já estão registados como candidatos CC0. Usar o primeiro para avaliar superfícies e o segundo para prototipar a escala das personagens. Produzir os objetos próprios da prisão, os sprites finais, a interface, o ícone e os sons. Para qualquer material externo efetivamente usado, incluindo fontes, sons ou derivados de protótipo, atualizar `references.md` na mesma alteração com criador, URL direta, uso, licença, modificações e atribuição exigida. Confirmar os termos antes de integrar quando forem incertos. [Créditos e candidatos](../references.md)
-5. **Aceitar na cena e no pacote.** Um asset fecha com o original editável, a exportação, a integração na cena, os estados obrigatórios e o registo de origem quando aplicável. Verificar pixels nítidos, ausência de bordas entre tiles, ordenação dos pés atrás de elementos altos, pivôs sem saltos, visibilidade de prompts e corte correto de sprites em todos os estados. Efeitos e áudio seguem eventos de jogo sem repetir ao receber sucessivas cópias do mesmo estado.
-6. **Migrar os recursos da demo.** Manter o commit da demo como ponto de recuperação. Na versão 2D, migrar a cena inicial, a configuração de arranque, o ícone, as importações e os presets. Ambos os presets atuais exportam `all_resources`, por isso retirar os recursos 3D do novo projeto ou configurar a seleção de recursos e conferir o conteúdo real dos dois PCKs. Os novos pacotes devem conter a planta partilhada e os avisos das licenças necessários. Preservar nos créditos o histórico do material usado na demo.
+## 2. Experiência dos dois jogadores
 
-## Marcos e estimativa de trabalho
+1. **Encontrar o parceiro.** O Navigator lê a pista privada na tatuagem. O Smuggler recebe o símbolo através das grades e usa o painel. O encontro no corredor comum abre o pátio e estabelece um ponto de recuperação da dupla.
+2. **Ler a prisão.** A dupla vê para onde os guardas olham, encontra pontos de contacto e explora os setores permitidos. Placas, mobiliário e pistas indicam o que pode ser usado. Cada zona relevante oferece uma forma de observar antes de agir.
+3. **Escolher o que tentar agora.** Um incidente desvia um guarda, uma ronda atrasa a travessia ou uma mudança de turno abre uma passagem. Os jogadores podem seguir a oportunidade, esperar uma abertura normal ou mudar de plano. O mundo continua a evoluir enquanto escolhem.
+4. **Preparar a saída.** Cada rota dá trabalho aos dois. Quem vigia tem uma decisão a tomar e um sinal a dar. Quem executa pode interromper a ação, recuar e voltar quando houver espaço. Os papéis mantêm as permissões especiais do tutorial. Vigiar e distrair são ações disponíveis para ambos.
+5. **Sair em conjunto.** A primeira chegada dá feedback de espera. A dupla pode voltar à prisão ou trocar de rota enquanto a fuga não for confirmada. O servidor fecha a partida uma vez, para os dois clientes.
 
-Estimativas iniciais em dias úteis de trabalho de uma pessoa, incluindo design, arte, programação e testes. Rever depois de M2 com o tempo real gasto no primeiro atlas, num ciclo completo de personagem e na integração da rede. Sessões com voluntários dependem da disponibilidade dos pares. A arte de M4 pode avançar por família à medida que o kit de M2 e os estados correspondentes de M3 forem aprovados.
+A comunicação principal usa os símbolos do tutorial e um sinal de ação imediata, `NOW`. Cada interação obrigatória deve ter um ponto de observação ou de encontro onde os sinais funcionem sem microfone. O HUD mostra o que o jogador consegue fazer, o último sinal recebido e a razão de um bloqueio. Uma tarefa que force um jogador a esperar sem poder observar, sinalizar ou preparar o passo seguinte deve ser encurtada ou redesenhada.
 
-| Marco | Depende de | Entrega e trabalho de assets | Critério de fecho | Esforço |
-| --- | --- | --- | --- | --- |
-| M0 · Base e contrato | — | Registar a revisão da demo. Levantar dependências, definir esquema do mapa/estados, inventário P0 e instruções de referência. | O servidor da demo passa a suíte existente. A equipa consegue localizar e arrancar o ponto de recuperação. | 1–2 dias |
-| M1 · Planta navegável | M0 | Planta contínua em cinzento, colisão, oclusão, spawns e estados de porta provisórios. Mapear as interações e duas rotas de patrulha. | Num teste de desenvolvimento com dois avatares, a dupla percorre a planta, vê-se através das grades, regressa por acessos abertos e respeita o perímetro. | 3–5 dias |
-| M2 · Primeira fatia online | M1 | Bloco inicial com sala online, troca silenciosa de um símbolo e portas para o pátio. Entregar a cena de referência com mini-atlas, silhuetas, um ciclo completo de movimento, painel, sinal e efeito sonoro. | Dois clientes completam a troca. O Smuggler nunca recebe a pista privada. Os jogadores identificam a diferença entre grade, parede e porta pelo ecrã. | 4–6 dias |
-| M3 · Partida completa em cinzento | M2 | Ligar pátio, clipe, manutenção, painel, alavancas, patrulhas, captura, voz e saída comum. Integrar representações provisórias de todos os estados de interação. | Um par completa a rota inteira só com sinais. A captura preserva progresso concluído. A vitória em ambos exige a presença conjunta. | 5–8 dias |
-| M4 · Kit de arte e UI completos | M2 + estados de M3 | Produzir os P0 finais de personagens, guarda, cenário, objetos, interface, efeitos, identidade e áudio. Substituir recursos provisórios setor a setor, do bloco inicial ao exterior. | Todos os P0 passam a verificação de integração, estados, leitura e licenças. A build inicia na prisão 2D. | 8–13 dias |
-| M5 · Candidato a lançamento | M3 + M4 | Ajustar ritmo, posição dos avisos, mistura de som e colisões. Gerar pacotes e guia de jogo. Executar regressão, sessão com voz em duas redes e testes com pares novos. | A revisão candidata cumpre todos os critérios obrigatórios e tem os resultados registados. | 4–7 dias |
+## 3. Pesquisa de design
 
-**Total estimado de trabalho P0** · 25–41 dias úteis de uma pessoa. Priorizar a primeira fatia online e o percurso silencioso completo. Cortar P1 antes de retirar indicadores de estados ou validações necessárias à fuga.
+| Referência | Observação | Decisão para Lock’em Up |
+| --- | --- | --- |
+| *A Way Out* | A Hazelight apresenta uma aventura de fuga concebida para duas pessoas, com situações que exigem coordenação. | Construir ações em pares com informação assimétrica e um objetivo comum. Usar duas câmaras independentes, de acordo com o protótipo online. [Hazelight](https://hazelight.se/games/a-way-out) |
+| *The Escapists 2* | A descrição oficial destaca rotina prisional, objetos do quotidiano e várias formas de escapar. | Usar uma rotina curta e repetível, objetos com propósito claro e rotas que partilham espaços. O túnel e o barco terão desafios, arte e configuração próprios para esta ilha. [Team17 na Steam](https://store.steampowered.com/app/641990/The_Escapists_2/) |
+| *Prison Architect* | A Paradox descreve a circulação da população prisional, os incidentes e o modo de fuga. | Desenhar setores com uma função visível. Representar o efeito local de um incidente na circulação e no trabalho dos guardas com poucos NPCs. [Paradox Interactive](https://www.paradoxinteractive.com/games/prison-architect/about) |
 
-## Validação de lançamento
+As páginas foram consultadas para pesquisa e resumidas na tabela. O mapa e o material visual e sonoro do jogo serão produzidos para Lock’em Up. [Registo das fontes e dos termos de uso](../references.md#references-for-the-multiplayer-2d-plan)
+
+## 4. Fundação da prisão para todas as rotas
+
+### Planta e setores
+
+Construir uma prisão com um piso principal, vista de cima, pátio central e uma faixa costeira compacta. Começar com formas simples e medir a distância entre pontos de cooperação antes de terminar a arte. Um corredor de desenvolvimento pode ligar as zonas ainda incompletas enquanto a equipa afina a circulação e os spawns.
+
+| Setor | Primeira entrega na base comum | Uso nas rotas |
+| --- | --- | --- |
+| Celas e galerias | Seis celas existentes, portas, grades, colchões, corredores, painel do tutorial e área de regresso da dupla. | A cela de origem tem o esconderijo e o ponto de escavação marcado na rota do túnel. Voltar à cela também serve para evitar uma ronda. |
+| Corredores e pátio | Ligações aos setores, cruzamentos sinalizados, cobertura e pontos onde a dupla pode recuperar contacto visual. Portões distinguem estado aberto, fechado e restrito. | O pátio permite comparar direções, retomar o plano e voltar a setores já abertos. |
+| Refeitório | Mesas, balcão, percurso de ronda, dois pontos de observação e espaço para a rotina dos reclusos. | A colher fica numa mesa. O guarda pode virar-se ao reagir a um incidente. |
+| Biblioteca | Estantes, mesa de leitura e um ponto para encontrar uma pista simples sobre a ilha ou os antigos acessos. | Serve de referência para orientação, contacto e circulação. A pista pode apontar para a área de manutenção sem bloquear quem chega lá por exploração. |
+| Sala da direção e posto de segurança | Duas zonas pequenas. A direção dá contexto à ilha através de uma planta ou aviso. O posto liga o perímetro e serve de ponto da ronda. | A direção pode indicar a existência do cais. O posto permite testar acessos restritos e, numa fase posterior, a rota de serviço. |
+| Manutenção e depósito | Ligação de serviço, armário, área de carga e cobertura. | A madeira para o barco fica no depósito. As estações de painel e alavanca podem servir a rota de serviço. |
+| Perímetro, costa e cais | Limite navegável da ilha, caminhos exteriores distintos e um cais com espaço para o barco abandonado. | O túnel desemboca numa zona costeira de reunião e o barco tem um ponto próprio de embarque. A saída de serviço fica reservada no perímetro. |
+
+A primeira versão de cada setor cabe numa sala ou num troço curto. A planta identifica pisos transitáveis, cobertura, barreiras, portas, acesso permitido por rotina, pontos de patrulha e pontos de contacto. Grades bloqueiam a passagem e deixam passar sinais com linha de visão. Paredes opacas e portas fechadas cortam a visão. Os dados da planta também indicam como portas, paredes e grades atenuam os ruídos usados pelos guardas. A voz de proximidade pode usar esses mesmos dados quando for portada para 2D.
+
+### Rotina, NPCs e eventos
+
+- **Rotina da partida.** Usar um ciclo curto com três momentos legíveis, como abertura dos setores comuns, refeição e regresso às celas. O jogo anuncia transições relevantes no HUD e no ambiente. As janelas reaparecem, e qualquer transição que feche um acesso deve deixar os jogadores alcançar um espaço seguro.
+- **Reclusos.** Conservar os quatro NPCs atuais como ponto de partida. Dar a dois comportamentos simples no refeitório, como andar até à mesa, sentar-se, discutir e dispersar. Reutilizar os mesmos estados de movimento e os mesmos marcadores de destino na biblioteca e no pátio.
+- **Guardas.** Começar com dois perfis e instâncias. Um guarda de corredor visita celas e refeitório com paragens demoradas. Outro ronda pátio, segurança e caminho de serviço com paragens mais curtas. Ambos patrulham, passam a suspeitar quando detetam um estímulo, investigam ou intervêm e regressam ao percurso. Uma deteção sustentada pode causar captura. Os percursos fixos e a direção visível permitem à dupla prever a próxima abertura.
+- **Eventos.** Começar com a briga entre dois NPCs no refeitório e um desvio de ronda junto à manutenção. Cada evento tem zona, condições para começar, tempo ativo e regra de fim. A briga chama o guarda próximo e muda temporariamente o seu foco. O desvio de manutenção pode liberar o acesso a um setor ou tornar o caminho direto mais arriscado. O servidor escolhe a variante a partir de uma semente da partida. Garantir uma alternativa via ronda regular em cada cenário.
+- **Distração do parceiro.** Implementar uma interação contextual em estações de distração, com aviso, duração e intervalo de reutilização. Um guarda só reage se estiver em alcance e se puder investigar. Se dois estímulos coincidirem, o servidor decide e apresenta o motivo pelo estado do guarda. Começar com poucas estações em locais onde vigia e executor possam coordenar-se.
+
+Na escalada de suspeita, o guarda primeiro orienta-se e dá um aviso legível. A cobertura, a direção e a distância afetam a deteção. Ao desviar o guarda da cela, o vigia prolonga o tempo disponível para escavar. O ganho vem de menos interrupções durante a janela.
+
+### Objetos, interações e recuperação
+
+O inventário inicial tem poucos espaços por jogador e suporta recolher, transportar, usar, largar ou guardar em pontos configurados. Itens-chave passam entre estados explícitos, como **no cenário**, **transportado**, **guardado** e **usado**. O colchão é um objeto interativo com capacidade para a colher. Transportar madeira reduz a velocidade do jogador e permite pousar a carga em pontos de apoio. Os limites de espaço e as durações são valores de teste.
+
+Toda a recolha, entrega, abertura ou ação mantida é validada pelo servidor. A ação pode depender de papel, distância, visão, estado da estação e objeto necessário. Sair do alcance, sofrer captura ou perder a ligação cancela a ação em curso. Duas tentativas sobre o mesmo objeto resultam numa única transferência, mesmo quando os pedidos chegam juntos. Os clientes mostram a confirmação e o progresso que recebem do servidor.
+
+Uma captura recupera os dois jogadores no último ponto seguro comum, limpa as ações em curso e repõe o alerta dos guardas. A recuperação conserva os marcos concluídos, como o tutorial, a colher escondida, uma entrega confirmada de madeira e uma saída aberta. Objetos em trânsito voltam ao último estado seguro ou ao ponto de origem. O progresso parcial de uma ação é recuperado conforme a rota. A reposição deve deixar uma única instância de cada objeto e um caminho viável para a dupla continuar.
+
+## 5. Mecânicas e minijogos
+
+Cada mecânica deve ter uma escolha que o jogador entenda, uma consequência observável e um modo de recuperar se a tentativa for interrompida. Observar o guarda serve de apoio, mas a dupla também pode cooperar passando uma pista, assistindo numa estação, trocando um objeto ou coordenando o tempo de uma ação. Durante um minijogo, a prisão continua a funcionar. A pessoa na estação pode fechar a interface para recuar, e o parceiro mantém controlo da sua personagem.
+
+### Primeiras mecânicas para a avaliação
+
+| Mecânica | O que os jogadores fazem | Consequência e teste |
+| --- | --- | --- |
+| **Inventário com decisões de transporte** | Cada jogador tem poucos espaços. Pode guardar a colher no colchão, deixar um objeto num ponto seguro ou passá-lo diretamente ao parceiro. A madeira ocupa a posição de carga e reduz a velocidade de quem a leva. | Escolher quem leva cada objeto altera a divisão de tarefas e a exposição na ronda. Testar a passagem com inventário cheio, uma entrega concorrente e a recuperação após captura. |
+| **Fechadura de pinos com chave de jogo** | Interagir com uma porta selecionada quando se tem a chave compatível abre um puzzle. O jogador lê as marcas da chave e alinha três pinos ilustrados às alturas correspondentes. A posição é confirmada por forma e som. O parceiro vê a situação no corredor e pode indicar quando avançar ou sair. | A porta abre após a sequência correta. Sair ou ser interrompido cancela a tentativa e preserva a chave. Introduzir numa porta de atalho entre biblioteca e manutenção, com um percurso alternativo pelo pátio. A combinação pertence exclusivamente à fechadura fictícia do jogo. |
+| **Tabuleiro do refeitório** | Ao pedir comida no balcão, abre-se um minijogo curto. O NPC da distribuição apresenta opções e o jogador escolhe duas porções para montar o tabuleiro. Pode terminar o atendimento rapidamente ou escolher o tabuleiro que o leva à mesa próxima da colher. O parceiro circula pelo outro lado para observar o guarda. | O atendimento muda o lugar disponível à mesa e cria uma oportunidade discreta para se aproximar da colher. A briga e a abertura da ronda continuam a ser alternativas. Testar abandonar o balcão e tentar novamente, sem criar comida ou objetos duplicados. |
+| **Mascarar uma ação com o som do ambiente** | Ruídos previsíveis, como um carrinho de tabuleiros no corredor ou equipamento a trabalhar junto à manutenção, criam janelas curtas. Um jogador lê o ritmo e sinaliza. O outro escava, transporta ou trabalha na estação enquanto o ruído ambiente cobre parte do som da ação. | O servidor reduz o alcance audível da ação durante a janela. A visão dos guardas continua ativa. Um indicador visual mostra o início e o fim da janela, com a mesma informação disponível a quem joga sem áudio. Testar a mesma ação antes, durante e depois do ruído. |
+
+O sistema de som distingue **ruído da ação**, **ruído ambiente** e **voz**. Os dois primeiros passam a fazer parte da fundação 2D e funcionam sem microfone. Reutilizar da demo o desenho de alcance e reação à voz quando houver uma versão 2D para testar. O som espacial ajuda a ler a direção, e o HUD mostra pistas equivalentes dentro do que o personagem conseguiria perceber. Sons repetitivos, como passos, podem avisar o jogador sem disparar investigações a cada passo.
+
+### Mecânicas para prototipar nas rotas
+
+| Mecânica | Interação cooperativa | Prioridade |
+| --- | --- | --- |
+| **Batidas de resposta** | Na ala das celas, o jogo permite tocar num ponto metálico para enviar um de dois padrões curtos ao parceiro através de uma parede, com alcance limitado. A dupla combina um aviso e uma resposta. Um guarda próximo também pode ouvir. | Protótipo após M3. Usar dois sinais, testar a leitura sem áudio e comparar com os sinais visuais antes de incluir. |
+| **Mapa completado em dupla** | Na biblioteca, um jogador encontra uma planta com locais marcados. Na sala da direção, o outro vê uma legenda incompleta. Cruzar os símbolos permite apontar um acesso mais curto ou o local do cais. | Protótipo após M3. Funciona como pista opcional, com descoberta por exploração. |
+| **Entrega através de uma grade** | Um jogador pousa um objeto pequeno numa abertura de transferência. O parceiro recolhe do outro lado quando a passagem está livre. Enquanto aguarda, o objeto fica visível na estação. | Protótipo com o mesmo inventário de M3. Testar o cancelamento e a recuperação de um item esquecido. |
+| **Distração com dois focos** | Em duas estações com zonas de influência distintas, a dupla escolhe qual chamar primeiro, observa quem reage e decide se vale a pena acionar a segunda. Cada guarda respeita a distância e o seu estado atual. | Protótipo após M4. Integrar se criar escolhas em vez de uma sequência obrigatória de comandos. |
+| **Escavação em janelas de ruído** | A cada etapa, o executor escolhe uma ação curta e discreta ou um avanço maior que faz mais ruído. O vigia sinaliza a abertura e pode estendê-la com uma distração. Parar conserva as etapas já concluídas. | M4. Usar o ruído de M2 e a interrupção de M3, com dois tipos de ação e um único marcador de escavação. |
+| **Reparação com teste de resposta** | Um jogador instala a peça de madeira em uma de duas posições ilustradas pelo jogo. No cais, o parceiro aciona o suporte e vê o resultado do teste num indicador. A dupla usa esse feedback para ajustar a posição e concluir a reparação. | M5. Limitar a uma peça e a um teste para validar o papel dos dois antes de criar variantes. |
+
+Para a primeira apresentação jogável, demonstrar inventário, fechadura, tabuleiro e som numa volta curta pela prisão. A sequência deve mostrar uma consequência de cada escolha, como abrir um atalho, obter uma posição perto da colher, alterar quem transporta um objeto ou encobrir uma ação ruidosa. Testar cada interação primeiro com dois clientes e repetir com um par novo. Registar o que cada pessoa fez, se percebeu o resultado e se conseguiria tentar outra abordagem. As mecânicas em protótipo entram na versão candidata quando melhorarem a cooperação ou a escolha de rota com o custo de produção disponível.
+
+## 6. Rotas de fuga
+
+### 6.1 Colher e túnel · primeira fuga completa
+
+A rota começa no refeitório e termina numa zona costeira exterior ao recinto. A escavação é uma interação abstrata com etapas visíveis no jogo. A passagem permite sair diretamente da cela para o troço exterior.
+
+| Passo | Cooperação | Resultado verificável |
+| --- | --- | --- |
+| Encontrar a colher | O Navigator liga a pista da tatuagem ao símbolo do refeitório. Juntos identificam a mesa, a cobertura e o lugar de onde ainda conseguem trocar sinais. | A colher pode ser descoberta por exploração após abrir o pátio. |
+| Aproveitar a abertura | O tabuleiro pode dar ao Smuggler uma posição mais próxima da colher. Uma briga entre dois reclusos pode chamar o guarda. O Navigator sinaliza quando é seguro agir. A dupla também pode usar a abertura regular da ronda. | A recolha falha sob observação direta e pode ser repetida depois. Uma tentativa interrompida deixa a colher no cenário. |
+| Levar para a cela | O Smuggler transporta a colher no inventário. O Navigator avisa se o guarda retomar a ronda. A dupla volta à ala e guarda a colher debaixo do colchão. | Esconder a colher confirma o marco seguro. Uma captura antes desse marco repõe a colher na mesa. Uma captura depois conserva o último estado seguro da colher. |
+| Escavar em etapas | Um jogador escolhe o ritmo da escavação no ponto marcado na cela. O outro observa a galeria, envia `NOW` durante uma abertura da ronda ou uma janela de ruído e pode acionar uma distração. | Parar voluntariamente conserva as etapas já concluídas. Uma captura perde apenas a etapa em curso. Ao concluir a passagem, o servidor regista a colher como usada e mantém o túnel aberto. |
+| Reunir na costa | Os dois atravessam o túnel e chegam à zona de reunião. O primeiro a chegar pode voltar para buscar o parceiro. | Apenas a presença dos dois, após atravessarem a saída do túnel, confirma a vitória. A cena de resultado representa a partida da ilha. |
+
+O teste-chave repete o percurso com e sem a briga, com microfones desligados e com uma captura em cada lado do marco do colchão. A dupla precisa de conseguir distinguir o momento de recolher, o momento de esconder e o ponto onde pode voltar a escavar.
+
+### 6.2 Barco abandonado · segunda fuga completa
+
+O barco está avariado num cais que os guardas costumavam usar. A vista inicial mostra o seu estado e identifica a madeira como requisito. O plano começa com uma única entrega e uma estação de reparação, para validar a cooperação antes de acrescentar materiais.
+
+| Passo | Cooperação | Resultado verificável |
+| --- | --- | --- |
+| Inspecionar o barco | A dupla encontra a costa a partir da manutenção ou pela pista da biblioteca ou da direção. Inspecionar o barco indica onde procurar madeira. | O objetivo aparece sem exigir a rota do túnel ou a recolha da colher. |
+| Transportar madeira | Um jogador transporta a carga e o outro vigia o trajeto, coordena a passagem e pode usar uma distração. Uma mudança na ronda pode tornar o percurso mais favorável. | Pousar e retomar a carga funciona. A captura em trânsito repõe a madeira num ponto seguro. A entrega no cais é confirmada uma vez. |
+| Reparar | Um jogador ajusta a posição da peça e o parceiro aciona o apoio no cais para testar a montagem. Os dois coordenam a correção pelo resultado visível no indicador. Se alguém deixar a estação, a tentativa pode ser retomada com a madeira já entregue. | Quando a peça passa no teste, o servidor confirma o estado reparado. A animação e o HUD mudam nos dois clientes. |
+| Embarcar e partir | Os dois entram no barco reparado. A primeira pessoa recebe indicação de espera e pode desembarcar antes da partida. | A partida só pode ser confirmada com ambos a bordo. O resultado é emitido uma vez para a dupla. |
+
+A travessia da água fecha com uma animação curta ou transição para o resultado. O custo de produção centra-se no cais, no transporte da madeira e na ação em conjunto.
+
+### 6.3 Rota de serviço · extensão após as duas primeiras
+
+O plano anterior e a demo oferecem material para uma terceira saída. A equipa pode ligar manutenção, segurança e perímetro com um clipe para uma fechadura, três símbolos do Navigator e duas alavancas em simultâneo. O Smuggler opera o painel, e ambas as pessoas atravessam o portão após a abertura. O minijogo do clipe fica para uma decisão própria após teste do percurso simples. Esta rota tem prioridade posterior à validação do túnel e do barco.
+
+### Escolha e vitória
+
+Cada rota guarda os seus marcos dentro da mesma sessão. Abrir o túnel não altera o estado da reparação, e entregar madeira não retira a colher do esconderijo. A dupla pode preparar mais de uma rota e decidir até à fuga. O HUD destaca oportunidades visíveis e o objetivo acompanhado pelo jogador, com estado suficiente para a equipa perceber o que já preparou.
+
+O servidor reavalia a condição de fuga a cada mudança relevante. Ambos têm de estar no destino válido da mesma rota, com a saída aberta e a travessia ou ação final confirmada. Chegar a saídas diferentes mantém a partida ativa. Recuar antes da confirmação remove a presença desse jogador do destino. Na vitória, a simulação congela e os dois veem a rota usada, tempo de partida e capturas, com opção de iniciar uma nova sessão ou voltar ao lobby.
+
+## 7. Arquitetura e integração na `dev`
+
+### Contratos partilhados
+
+| Camada | Trabalho |
+| --- | --- |
+| Planta partilhada | Expandir o JSON usado pelo servidor Python e pelo Godot. Manter IDs estáveis para setores, portas, objetos, estações, checkpoints e nós de patrulha. Validar dimensões, referências, spawns em chão livre, zonas alcançáveis e ligações de entrada e saída. Versionar a revisão dos dados no início da sala. |
+| Simulação da prisão | Estender a simulação 2D e aproveitar o código atual onde se mantiver correto. Python decide o movimento, a avaliação de visão e ruído, as admissões de interação, a evolução dos NPCs, a recuperação e os resultados. As rotas definem estações e condições próprias sobre essas regras comuns. |
+| Estado da sessão | Guardar, em memória por sala, posições, estados por objeto e porta, semente, rotina, guardas e progresso por rota. Tratar os marcos seguros como alterações coerentes que envolvem inventário, acesso e recuperação. Ao reiniciar, criar um estado limpo e invalidar ações antigas. |
+| Minijogos em estações | Abrir a interface quando a interação com a estação for aceite. O servidor guarda a tentativa, recebe escolhas e valida o resultado de acordo com a chave, o tabuleiro ou a etapa de reparação. O jogador recebe o estado da sua interface e o parceiro recebe os efeitos do mundo que pode observar. Fechar, sair de alcance, sofrer captura ou perder a ligação encerra a tentativa. |
+| Apresentação | Manter Godot 4.8 Compatibility, `Camera2D` por cliente e HUD em `CanvasLayer`. Aplicar estados por ID. Usar `TileMapLayer` para cenário e elementos próprios para objetos animados. Na recuperação, aplicar a nova posição e o novo estado sem interpolar através das paredes. [Referência técnica registada](../references.md#references-for-the-multiplayer-2d-plan) |
+| Vistas e rede | Preservar as salas WebSocket de dois lugares e os códigos de convite. Cada cliente recebe apenas a sua pista, os estados partilhados necessários e as entidades visíveis. Mostrar a posição do parceiro quando houver contacto. Versionar mensagens, rejeitar versões incompatíveis com uma explicação e medir o custo das atualizações antes de aumentar a população. |
+| Pausa, queda e voz | A pausa em jogo é partilhada. Ao desconectar, informar o parceiro e regressar ao lobby para criar nova sala. Depois das rotas funcionarem com sinais, portar push-to-talk da demo, ligar alcance e oclusão à planta e validar a reação dos guardas a voz. Testar com microfones reais e manter o jogo completo acessível por sinais. |
+
+### Sequência de integração
+
+1. **Fixar a referência.** Registar a revisão reproduzível da demo e do protótipo. Testar criação de sala, tutorial e volta pelo pátio com dois clientes. Classificar as falhas como problemas observados, com passos para reproduzir e efeito no resto do projeto.
+2. **Trabalhar a partir da `dev`.** Usar a branch partilhada como base das mudanças à prisão. Antes de integrar trabalho das branches anteriores, rever o histórico, as diferenças e a compatibilidade com os testes do protótipo 2D. Preservar essas branches como referência.
+3. **Integrar a prisão em alterações pequenas.** Começar por mapa e acessos, seguir com rotina e guardas, depois interações, inventário e recuperação. Cada alteração mantém lobby, tutorial e pátio jogáveis. No fim, uma sessão de exploração valida os sistemas comuns mesmo com as saídas ainda fechadas.
+4. **Desenvolver as rotas a partir da `dev`.** Reconciliar a branch local `feature/escapar-buraco` com este plano e partir da fundação aprovada para a implementação. Ligar a primeira fuga, validar o ciclo completo e integrar. Depois, desenvolver o barco na mesma base. Alterações reutilizáveis ao mapa, à IA ou ao inventário regressam à `dev`.
+5. **Validar as duas rotas na mesma build.** Jogar a escolhida, mudar a meio da preparação, recuperar de captura e concluir a outra. A publicação sai de uma revisão identificada da `dev`, com versões do mapa e protocolo e registo dos testes.
+
+## 8. Arte, interface e áudio
+
+Manter a vista superior 2D e o protótipo de grelha de 16 × 16 píxeis como ponto de partida. Aprovar uma cena de referência com chão, grade, parede, porta, cobertura, guarda e os dois jogadores à escala de jogo. Cada direção do guarda precisa de uma silhueta reconhecível. Diferenciar Navigator e Smuggler por roupa e contorno, além das cores.
+
+| Entrega | Conteúdo mínimo |
+| --- | --- |
+| Kit modular | Pisos, paredes, cantos, grades, portas, janelas, placas e cobertura. Reutilizar o kit e dar identidade a cada sala com mobiliário funcional, como mesas, estantes, secretária, beliche e caixas. |
+| Personagens | Duas silhuetas jogáveis, um sprite base de NPC com variações e um guarda com poses de repouso, movimento, suspeita e intervenção em quatro direções. |
+| Objetos das rotas | Colher recolhível, ícone de inventário, colchão, etapas do túnel, madeira, ponto de entrega e barco danificado/reparado. Os estados visuais correspondem aos estados da simulação. |
+| HUD e feedback | Papel, pista privada, sinais, inventário, progresso partilhável, motivo de bloqueio, suspeita, captura e espera na saída. Informação essencial chega por texto ou símbolo e funciona com o áudio desligado. |
+| Interfaces de estação | Painel de pinos, seleção de porções e teste da peça do barco. Usar os mesmos comandos de confirmar e sair. Preservar os avisos de perigo durante a interação. |
+| Som | Passos, sinal, porta, aviso de guarda, recolha, entrega, escavação, reparação, captura e vitória. Reutilizar famílias de efeitos e manter controlos distintos para efeitos e voz quando esta entrar. |
+
+Usar arte provisória até validar a dimensão dos setores, os percursos e os estados. Guardar os recursos de jogo em `game/assets/2d/` e manter os originais editáveis fora do PCK. Atualizar `references.md` ao usar material externo, com origem direta, autor, licença, uso e alterações. Rever os presets Windows/Linux, que atualmente exportam todos os recursos, e confirmar o conteúdo real dos pacotes 2D, a planta e os avisos de licença.
+
+## 9. Marcos e esforço
+
+Estimativas iniciais em dias úteis de trabalho de uma pessoa, incluindo programação, design, arte e verificação. A disponibilidade de pares para testes afeta o calendário. Reestimar após a primeira sessão de fundação na `dev` e após o primeiro percurso do túnel.
+
+| Marco | Depende de | Entrega e condição de fecho | Esforço |
+| --- | --- | --- | --- |
+| M0 · Referência 2D | — | Revisão identificada, sala de dois clientes reproduzível e problemas de integração registados. Definir o ponto de partida da `dev`. | 1–2 dias |
+| M1 · Planta ligada | M0 | Todos os setores da fundação navegáveis em cenário provisório. Os dois clientes saem do bloco, visitam os setores comuns e regressam pelos acessos abertos. | 3–5 dias |
+| M2 · Rotina, guardas, eventos e ruído | M1 | Dois perfis de ronda, NPCs de refeitório, briga e desvio de manutenção. A mesma semente reproduz o cenário. A dupla distingue uma ação ruidosa de uma ação mascarada pelo ambiente. | 6–10 dias |
+| M3 · Inventário, estações e recuperação | M2 | Uma sessão de exploração na `dev` demonstra inventário, fechadura, tabuleiro e reação ao som. A dupla consegue interromper o minijogo, recuperar de uma captura e continuar. | 7–11 dias |
+| M4 · Fuga pelo túnel | M3 | A dupla recolhe, esconde, varia o ritmo de escavação e reúne-se na costa com e sem a briga. A captura recupera a dupla e preserva os marcos previstos. | 6–9 dias |
+| M5 · Fuga pelo barco | M4 | A dupla transporta a madeira e testa a reparação em conjunto. O barco e o túnel funcionam na mesma build, com troca de rota e confirmação conjunta da vitória. | 6–10 dias |
+| M6 · Apresentação das duas rotas | M2 para a cena de referência, M5 para fechar | Kit visual, animações essenciais, HUD, efeitos e som das duas rotas integrados e legíveis nas resoluções de referência. | 8–13 dias |
+| M7 · Candidato a lançamento | M5 e M6 | Bateria de regressão, avaliação das mecânicas com pares novos, duas redes reais, pacotes Windows/Linux x86_64 e guia de instalação, servidor e jogo. | 5–8 dias |
+
+**Fundação até M3** · 17–28 dias úteis de trabalho. **Primeira versão com duas rotas até M7** · 42–68 dias úteis de trabalho. As estimativas incluem as quatro primeiras mecânicas, a escavação por ritmo e o teste de reparação. Reservar os restantes protótipos para depois de avaliar essa base. A voz de proximidade em 2D tem estimativa adicional de 3–5 dias e a rota de serviço de 4–7 dias. Tratar ambas como extensões até a dupla concluir as duas primeiras rotas apenas com sinais. Novos pisos, combate jogável, crafting geral, simulação prisional extensa, matchmaking público, progresso persistente e reconexão ficam para uma decisão após os playtests.
+
+## 10. Verificação e critérios de aceitação
 
 | Verificação | Evidência pedida |
 | --- | --- |
-| Planta, estado e papéis | Testes Python para colisão e oclusão, grades e portas, persistência durante reentrada, permissões e ausência de dados privados ou posição oculta no tráfego. Testar item de progressão após captura antes e depois do uso. |
-| Cooperação e conclusão | Teste Godot com dois clientes, tutorial, sequência correta e errada, alavanca isolada, largada antecipada, sobreposição de um segundo, travessia individual, regresso para dentro antes da vitória e vitória única para ambos. Testar reinício a partir do resultado. |
-| Captura, patrulha e voz | Verificar reposição sincronizada, progresso preservado, investigação por voz, queda de volume, silêncio fora de alcance e paragem da voz em pausa, captura e desconexão. Repetir com microfones físicos em duas redes e validar a leitura do cone e da cobertura no jogo. |
-| Salas e transportes | Verificar convite, sala cheia/expirada, desconexão, erro de versão, pausa e jogabilidade em duas redes com endereço público. Medir atraso e volume dos estados na partida completa usando a revisão candidata. |
-| Leitura da arte | Jogar em janela e ecrã inteiro nas resoluções de referência 1280 × 720 e 1920 × 1080. Verificar HUD, foco, ordenação em movimento, legibilidade sem cor, consistência entre formas e colisões e jogabilidade com áudio desligado. |
-| Primeiros jogadores | Testar com pelo menos três pares novos, incluindo um sem microfone. Registar tempo até ao primeiro sinal bem-sucedido, conclusão, capturas, sinais bloqueados, esperas, pedidos de ajuda e setor onde cada dificuldade surgiu. Meta inicial de pelo menos dois pares completarem sem ajuda e de o par sem voz concluir a fuga. |
-| Distribuição | Importar de uma cópia limpa e exportar Windows/Linux x86_64. Abrir os pacotes extraídos e verificar ligação ao servidor, recursos da prisão 2D, versão do mapa, ausência de recursos da demo e presença dos créditos e avisos. Registar revisão, versão do protocolo/mapa, plataforma, resultado e problemas em aberto. |
+| Regressão atual | Executar os testes Python em `server/tests/` e o percurso de dois clientes `game/tests/cell_block_playthrough.gd` seguindo o README. Preservar o comportamento do tutorial, da pista privada, da oclusão e da reentrada no pátio. |
+| Planta e rotinas | Validar IDs, acessos, colisão, caminhos das patrulhas e reentrada após mudança de fase. Confirmar que duas salas mantêm estados e sementes independentes. |
+| Eventos e deteção | Reproduzir a briga e a reação do guarda, a janela normal sem evento e o fim de uma distração durante uma interação. Comparar aviso, orientação do sprite e regra do servidor. |
+| Inventário e captura | Exercitar pedidos simultâneos, saída de alcance, esconderijo ocupado, carga pousada, captura antes/depois de marcos e reinício. Confirmar contagem única de objetos e continuidade das duas rotas. |
+| Minijogos e som | Testar chave incompatível, alinhamento incorreto, saída e tentativa seguinte na porta, escolhas de porção e lugar no refeitório e montagem do barco interrompida. Comparar a reação dos guardas à mesma ação com e sem máscara de ruído. Repetir com o áudio desligado e verificar se os indicadores permitem tomar as mesmas decisões. |
+| Cooperação e vitória | Percorrer cada rota com os sinais. Testar primeira chegada, recuo, jogadores em destinos diferentes, segunda chegada correta, vitória única e nova sala após o resultado. |
+| Rede | Testar dois clientes locais e dois computadores em redes diferentes com endereço público. Verificar incompatibilidade de versões, queda durante uma ação, feedback ao parceiro e privacidade da pista e das posições ocultas. Medir atraso e volume dos estados na partida completa. |
+| Apresentação e distribuição | Inspecionar 1280 × 720 e 1920 × 1080 em janela e ecrã inteiro. Verificar leitura sem cor e sem som. Extrair os pacotes finais em Windows e Linux, abrir o jogo, ligar pela Internet e conferir versão, recursos e licenças. |
+| Playtest | Testar com pelo menos três pares novos, incluindo um sem microfone. Distribuir os pares pelas duas rotas e registar conclusão, tempo até ao primeiro sinal, capturas, tempos de espera, mudanças de plano e pedidos de ajuda. Meta inicial de dois pares a concluir sem ajuda e uma conclusão sem microfone. |
 
-## Riscos a resolver cedo
+Cada fecho regista revisão, plataforma, versões de mapa e protocolo, passos executados e resultado. O playtest deve esclarecer se ambos tiveram uma tarefa, se perceberam a oportunidade criada pelo evento e se encontraram uma alternativa quando ela acabou.
 
-| Risco | Ação |
+Na avaliação das mecânicas, registar por interação a primeira escolha do par, o tempo até entender o feedback, a contribuição de cada papel e o efeito da ação no percurso. Um minijogo fecha quando um par novo consegue explicar o que mudou no mundo e retomar a partida depois de uma interrupção. Comparar tentativas da mesma rota com escolhas diferentes para confirmar que as mecânicas afetam a experiência.
+
+## 11. Riscos de produção
+
+| Risco | Resposta |
 | --- | --- |
-| O atlas e os sprites crescem antes de a escala estar decidida. | Aprovar a cena de referência em M2 e produzir cenários e sprites finais só com a câmara e a grelha confirmadas. |
-| O chão parece aberto, mas a simulação bloqueia a passagem ou a visão. | Validar a planta comum, mostrar colisão e oclusão numa vista de desenvolvimento e confirmar estados no pacote extraído. |
-| Um papel fica parado enquanto o outro resolve o percurso. | Testar os dois pontos de vista na fatia online e no greybox. Ajustar caminhos, distância entre estações, pontos de contacto e confirmação de sinais antes de fechar a arte. |
-| A partida perde progressão numa captura ou o cliente recebe informação fora do seu papel. | Testar cada ponto de recuperação e inspecionar as mensagens dos dois clientes antes de aumentar o mapa. |
-| O pacote leva arte legada ou deixa de incluir os dados do mapa e os avisos. | Exportar uma build de ensaio na fatia online e repetir a inspeção dos pacotes na candidata. |
-
-## Estado da implementação
-
-| Marco | Entregue e trabalho pendente |
-| --- | --- |
-| M0 · Base e contrato | O bloco usa salas WebSocket, um identificador de protocolo e a mesma planta versionada no Godot e no Python. Falta estender o contrato aos restantes setores, recursos e eventos da prisão. |
-| M1 · Planta navegável | O [mapa inicial](../game/maps/cell_block.json) liga seis celas, duas galerias, quatro reclusos NPC, o corredor comum e o pátio. Faltam o refeitório, a manutenção, a segurança, o perímetro e as rotas das patrulhas. |
-| M2 · Primeira fatia online | Cada cliente tem câmara e HUD próprios. O [servidor](../server/cell_block.py) valida acessos, painel, sinais e oclusão pela cobertura do pátio. O [atlas provisório](../game/assets/2d/tiles/cell_block.png) cobre o cenário e os reclusos. Faltam as animações de referência e o primeiro efeito sonoro. |
-| M3 · Partida completa | Falta implementar uma rota completa com deteção, captura com checkpoints, voz em 2D e fuga conjunta pelo perímetro. A rota de serviço usa o clipe, o Service Gate e as alavancas. A rota da colher tem um plano de execução na branch `feature/escapar-buraco`. |
-| M4 · Arte final | Faltam o tileset completo, sprites animados, guarda, mobiliário, sinalética, interface final, efeitos visuais e áudio. |
-| M5 · Candidato a lançamento | Faltam validar duas redes e microfones físicos, testar com pares novos, afinar o ritmo e verificar os pacotes finais. |
-
-O encontro no corredor encerra o tutorial e abre o portão do pátio. A vitória permanece reservada para a chegada dos dois jogadores à zona exterior.
+| A prisão cresce mais depressa do que o conteúdo jogável. | Limitar setores à sua primeira função. Testar o trajeto a partir do pátio com dois clientes antes de criar salas adicionais. |
+| Uma oportunidade desaparece e deixa a rota bloqueada. | Testar também com eventos desativados. A ronda regular oferece janelas e a recuperação repõe recursos necessários à progressão. |
+| A assistência fica reduzida a esperar pelo parceiro. | Dar ao vigia acesso visual e uma decisão que altere a janela. Medir o tempo de espera por papel e ajustar estações ou distância. |
+| Rotas divergem nos sistemas comuns. | Integrar alterações partilhadas na `dev`, e testar túnel e barco numa revisão única após mudanças à planta, inventário, guardas ou captura. |
+| Os dois clientes online apresentam estados incompatíveis. | Registar a semente e os eventos, comparar as vistas dos clientes e testar a mesma revisão primeiro localmente e depois em redes separadas. |
+| A arte atrasa a verificação de furtividade. | Avançar com geometria e indicadores simples. Fechar arte quando a colisão, a visibilidade e as interações do setor já tiverem passado no teste com dois jogadores. |
+| Os minijogos interrompem a cooperação e alongam tarefas rotineiras. | Medir a duração e o tempo ocioso do parceiro. Usar um desafio curto por estação e dar aos jogadores alternativas pelo mapa, pela rotina ou pelo uso de objetos. |
