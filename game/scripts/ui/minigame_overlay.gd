@@ -5,8 +5,12 @@ extends PanelContainer
 # while keeping the prison visible so players can spot approaching guards.
 
 const INK := Color("161c22")
+const Minigame3D := preload("res://scripts/ui/minigame_3d.gd")
 
 var title_label: Label
+var viewport_box: SubViewportContainer
+var viewport_3d: SubViewport
+var scene_3d: Node3D
 var feedback_label: Label
 var hint_label: Label
 var canvas: Control
@@ -43,6 +47,20 @@ func _ready() -> void:
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title_label)
 
+	# Embedded 2.5D 3D SubViewport for Pool, Gym Bench Press & Cafeteria Tray!
+	viewport_box = SubViewportContainer.new()
+	viewport_box.custom_minimum_size = Vector2(430.0, 172.0)
+	viewport_box.stretch = true
+	viewport_3d = SubViewport.new()
+	viewport_3d.own_world_3d = true
+	viewport_3d.size = Vector2i(430, 172)
+	viewport_3d.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	scene_3d = Minigame3D.new()
+	viewport_3d.add_child(scene_3d)
+	viewport_box.add_child(viewport_3d)
+	viewport_box.hide()
+	vbox.add_child(viewport_box)
+
 	canvas = _MinigameCanvas.new()
 	canvas.owner_panel = self
 	canvas.custom_minimum_size = Vector2(430.0, 114.0)
@@ -72,8 +90,19 @@ func _process(delta: float) -> void:
 func apply_state(next: Dictionary) -> void:
 	state = next
 	if state.is_empty():
+		viewport_box.hide()
 		hide()
 		return
+	var kind := str(state.get("kind", ""))
+	var is_3d := kind in ["pool", "gym", "cafeteria"]
+	viewport_box.visible = is_3d
+	if is_3d:
+		canvas.custom_minimum_size = Vector2(430.0, 48.0)
+		position = Vector2(410.0, 265.0)
+		scene_3d.apply_state(state)
+	else:
+		canvas.custom_minimum_size = Vector2(430.0, 114.0)
+		position = Vector2(410.0, 368.0)
 	title_label.text = str(state.get("title", "MINIGAME"))
 	feedback_label.text = str(state.get("feedback", ""))
 	hint_label.text = str(state.get("hint", ""))
@@ -87,6 +116,12 @@ func _draw_minigame(c: Control) -> void:
 		_draw_lockpick(c)
 	elif kind == "boat_hull":
 		_draw_boat_hull(c)
+	elif kind == "gym":
+		_draw_gym_meter(c)
+	elif kind == "pool":
+		_draw_pool_meter(c)
+	elif kind == "cafeteria":
+		_draw_cafeteria_bar(c)
 
 
 func _draw_lockpick(c: Control) -> void:
@@ -159,3 +194,58 @@ func _draw_boat_hull(c: Control) -> void:
 		var font := ThemeDB.fallback_font
 		var txt: String = names[i] if i < names.size() else ("SLOT %d" % slot_num)
 		c.draw_string(font, Vector2(r.position.x + 12.0, r.position.y + r.size.y * 0.56), txt, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 16.0, 14, INK if is_sel else Color("d6c3a5"))
+
+
+func _draw_gym_meter(c: Control) -> void:
+	var reps := int(state.get("reps", 0))
+	var target_reps := int(state.get("target_reps", 3))
+	var cursor := float(state.get("cursor", 0.5))
+	var zmin := float(state.get("zone_min", 0.36))
+	var zmax := float(state.get("zone_max", 0.64))
+
+	var bar := Rect2(18.0, 12.0, c.size.x - 110.0, 24.0)
+	c.draw_rect(bar, Color("141c24"))
+	c.draw_rect(bar, Color("486270"), false, 2.0)
+	var green := Rect2(bar.position.x + bar.size.x * zmin, bar.position.y + 2.0, bar.size.x * (zmax - zmin), bar.size.y - 4.0)
+	c.draw_rect(green, Color(0.26, 0.88, 0.56, 0.72))
+	var cx := bar.position.x + bar.size.x * clampf(cursor, 0.0, 1.0)
+	var in_zone := cursor >= zmin and cursor <= zmax
+	c.draw_rect(Rect2(cx - 4.0, bar.position.y - 3.0, 8.0, bar.size.y + 6.0), Color("ffffff") if in_zone else Color("ffae42"))
+	c.draw_string(ThemeDB.fallback_font, Vector2(bar.end.x + 14.0, bar.position.y + 18.0), "REPS %d/%d" % [reps, target_reps], HORIZONTAL_ALIGNMENT_LEFT, 85.0, 15, Color("ffe082"))
+
+
+func _draw_pool_meter(c: Control) -> void:
+	var score := int(state.get("score", 0))
+	var target_score := int(state.get("target_score", 2))
+	var stage := str(state.get("stage", "aim"))
+	var aim := float(state.get("aim", 0.0))
+	var target_aim := float(state.get("target_aim", 0.0))
+	var power := float(state.get("power", 0.15))
+
+	var bar := Rect2(18.0, 12.0, c.size.x - 110.0, 24.0)
+	c.draw_rect(bar, Color("141c24"))
+	c.draw_rect(bar, Color("486270"), false, 2.0)
+	if stage == "aim":
+		var t_norm := clampf((target_aim + 1.0) * 0.5, 0.05, 0.95)
+		var g_w := bar.size.x * 0.22
+		c.draw_rect(Rect2(bar.position.x + bar.size.x * t_norm - g_w * 0.5, bar.position.y + 2.0, g_w, bar.size.y - 4.0), Color(0.26, 0.88, 0.56, 0.65))
+		var a_norm := clampf((aim + 1.0) * 0.5, 0.0, 1.0)
+		var ax := bar.position.x + bar.size.x * a_norm
+		c.draw_rect(Rect2(ax - 4.0, bar.position.y - 3.0, 8.0, bar.size.y + 6.0), Color("ffe082"))
+	else:
+		c.draw_rect(Rect2(bar.position.x + bar.size.x * 0.42, bar.position.y + 2.0, bar.size.x * 0.58, bar.size.y - 4.0), Color(0.26, 0.88, 0.56, 0.28))
+		c.draw_rect(Rect2(bar.position.x + 2.0, bar.position.y + 3.0, (bar.size.x - 4.0) * clampf(power, 0.0, 1.0), bar.size.y - 6.0), Color("6ef5b8") if power >= 0.42 else Color("ff9e5a"))
+	c.draw_string(ThemeDB.fallback_font, Vector2(bar.end.x + 14.0, bar.position.y + 18.0), "BALLS %d/%d" % [score, target_score], HORIZONTAL_ALIGNMENT_LEFT, 85.0, 15, Color("7ef0d6"))
+
+
+func _draw_cafeteria_bar(c: Control) -> void:
+	var options: Array = state.get("options", ["Green Salad", "Hearty Stew", "Mashed Potatoes"])
+	var portions: Array = state.get("portions", [])
+	var btn_w := (c.size.x - 40.0) / 3.0
+	for i in 3:
+		var r := Rect2(12.0 + float(i) * (btn_w + 8.0), 8.0, btn_w, 32.0)
+		var label_txt: String = str(options[i]) if i < options.size() else ""
+		var picked := label_txt in portions
+		c.draw_rect(r, Color("2a6e54") if picked else Color("1d2b36"))
+		c.draw_rect(r, Color("6ef5b8") if picked else Color("4f6c7d"), false, 2.0)
+		c.draw_string(ThemeDB.fallback_font, Vector2(r.position.x + 8.0, r.position.y + 21.0), "[%d] %s" % [i + 1, label_txt], HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12.0, 12, Color("f5f0e1"))

@@ -42,6 +42,12 @@ MAX_POCKET_ITEMS = 2
 DIG_FAST_SECONDS = 3.0
 DIG_QUIET_SECONDS = 6.0
 TUNNEL_EXIT_RADIUS = 2.4
+STRENGTH_DURATION_TICKS = int(90.0 * HZ)
+STRENGTH_BULKY_FACTOR = 0.92
+STRENGTH_DIG_MULT = 1.40
+TRAY_ALIBI_TICKS = int(45.0 * HZ)
+POOL_FAVOR_CD_TICKS = int(20.0 * HZ)
+CAFETERIA_OPTIONS = ("Green Salad", "Hearty Stew", "Mashed Potatoes")
 
 
 class Point(NamedTuple):
@@ -158,6 +164,20 @@ def validate_map(data):
     for door_id, lp in data.get("lockpicks", {}).items():
         if lp.get("door_mark") not in doors or doors[lp["door_mark"]]["id"] != door_id:
             raise ValueError(f"Invalid lockpick door {door_id}")
+    for act_id, spec in data.get("activities", {}).items():
+        pos = spec["position"]
+        if not free(pos) or floor_cell(pos) not in connected:
+            raise ValueError(f"Invalid or disconnected activity {act_id}")
+    brawl = data.get("brawl")
+    if brawl is not None:
+        pos = brawl["position"]
+        if not free(pos) or floor_cell(pos) not in connected:
+            raise ValueError("Invalid or disconnected brawl position")
+    for npc in data.get("npcs", ()):
+        for key in ("home", "yard", "canteen"):
+            pos = npc[key]
+            if not free(pos):
+                raise ValueError(f"Invalid NPC {npc['id']} {key} position")
 
 
 class Guard:
@@ -199,6 +219,31 @@ class Guard:
         length = math.hypot(dx, dz)
         if length > 1e-4:
             self.dir_x, self.dir_z = dx / length, dz / length
+
+
+class NPC:
+    def __init__(self, spec, index):
+        self.id = spec["id"]
+        self.name = spec["name"]
+        self.archetype = spec["archetype"]
+        self.home = tuple(float(v) for v in spec["home"])
+        self.yard = tuple(float(v) for v in spec["yard"])
+        self.canteen = tuple(float(v) for v in spec["canteen"])
+        self.cell_bound = self.id in ("left_inner", "left_outer", "right_inner", "right_outer")
+        self.index = index
+        self.reset()
+
+    def reset(self):
+        start = self.home if self.cell_bound else self.yard
+        self.x, self.z = start
+        self.dir_x, self.dir_z = 0.0, 1.0
+        self.state = "idle"
+        self.path = []
+        self.goal_cell = None
+
+    @property
+    def pos(self):
+        return (self.x, self.z)
 
 
 class CellBlockSession:
@@ -244,6 +289,22 @@ class CellBlockSession:
                 "required_item": str(lp["required_item"]),
                 "pins": int(lp.get("pins", 3)),
             }
+        self.activities = {}
+        for act_id, spec in self._map_data.get("activities", {}).items():
+            self.activities[act_id] = {
+                "id": act_id,
+                "name": str(spec["name"]),
+                "position": tuple(float(v) for v in spec["position"]),
+            }
+        brawl_spec = self._map_data.get("brawl")
+        self.brawl_spec = {
+            "position": tuple(float(v) for v in brawl_spec["position"]),
+            "brawlers": tuple(brawl_spec["brawlers"]),
+            "radius": float(brawl_spec.get("radius", 9.5)),
+            "duration_ticks": int(float(brawl_spec.get("duration", 14.0)) * HZ),
+            "cooldown_ticks": int(float(brawl_spec.get("cooldown", 28.0)) * HZ),
+        } if brawl_spec else None
+        self._path_cache = {}
         self.reset_match()
 
     def reset_match(self):
@@ -287,13 +348,26 @@ class CellBlockSession:
             for door_id, spec in self.lockpicks.items()
         }
 
-        # Tier 1 player state extensions.
+        # Tier 1 player state extensions + Phase 2 Buffs & Favors Economy.
         self.crouching = {role: False for role in ROLES}
         self.focus_ticks = {role: 0 for role in ROLES}
         self.inventory = {role: [] for role in ROLES}
         self.bulky = {role: "" for role in ROLES}
         self.frisk_grace = {role: 0 for role in ROLES}
         self.step_noise_cd = {role: 0 for role in ROLES}
+        self.strength_ticks = {role: 0 for role in ROLES}
+        self.tray_cover_ticks = {role: 0 for role in ROLES}
+        self.favors = {role: 0 for role in ROLES}
+        self.pool_cd = {role: 0 for role in ROLES}
+
+        # Living Prison: 18 NPCs & Canteen Brawl event state.
+        self.npcs = [NPC(spec, i) for i, spec in enumerate(data.get("npcs", ()))]
+        self.npc_by_id = {npc.id: npc for npc in self.npcs}
+        self.brawl_active_ticks = 0
+        self.brawl_cd_ticks = 0
+        self.brawl_noise_cd = 0
+        self.brawl_cycle_triggered = -1
+        self.brawl_seed_offset = random.randint(int(48 * HZ), int(58 * HZ))
 
         # Tier 1 world entities.
         self.guards = [Guard(spec) for spec in data.get("guards", ())]
@@ -612,6 +686,170 @@ class CellBlockSession:
     def near_boat_test(self, role):
         return bool(self.boat) and math.dist(self.players[role].pos, self.boat["test_station"]) <= REACH
 
+    def near_activity(self, role):
+        pos = self.players[role].pos
+        best, best_dist = None, REACH
+        for spec in self.activities.values():
+            d = math.dist(pos, spec["position"])
+            if d <= best_dist:
+                best, best_dist = spec, d
+        return best
+
+    def near_brawler(self, role):
+        if not self.brawl_spec:
+            return None
+        pos = self.players[role].pos
+        for bid in self.brawl_spec["brawlers"]:
+            npc = self.npc_by_id.get(bid)
+            if npc and math.dist(pos, npc.pos) <= REACH + 0.35:
+                return npc
+        return None
+
+    def start_brawl(self, reason=""):
+        if not self.brawl_spec or self.brawl_active_ticks > 0 or self.brawl_cd_ticks > 0:
+            return False
+        self.brawl_active_ticks = self.brawl_spec["duration_ticks"]
+        self.brawl_cd_ticks = self.brawl_spec["cooldown_ticks"] + self.brawl_spec["duration_ticks"]
+        self.brawl_noise_cd = 0
+        bx, bz = self.brawl_spec["position"]
+        for i, bid in enumerate(self.brawl_spec["brawlers"]):
+            npc = self.npc_by_id.get(bid)
+            if npc:
+                npc.x = bx + (-0.42 if i == 0 else 0.42)
+                npc.z = bz
+                npc.dir_x = 1.0 if i == 0 else -1.0
+                npc.dir_z = 0.0
+                npc.state = "fighting"
+                npc.path = []
+        self.emit_noise(self.brawl_spec["position"], self.brawl_spec["radius"], "brawl", maskable=False)
+        msg = f"Canteen brawl broke out! ({reason})" if reason else "Canteen brawl broke out! Guard rushing to intervene!"
+        for p in self.players.values():
+            p.feedback = msg
+        return True
+
+    def _find_path(self, start_cell, goal_cell):
+        if start_cell == goal_cell:
+            return []
+        key = (start_cell, goal_cell)
+        if key in self._path_cache:
+            return list(self._path_cache[key])
+        queue = deque([start_cell])
+        came_from = {start_cell: None}
+        while queue:
+            cx, cz = queue.popleft()
+            if (cx, cz) == goal_cell:
+                break
+            for nx, nz in ((cx - 1, cz), (cx + 1, cz), (cx, cz - 1), (cx, cz + 1)):
+                if (nx, nz) in came_from:
+                    continue
+                tile = self.tile(nx, nz)
+                if tile in SOLID_TILES:
+                    continue
+                if tile in self.doors and self.doors[tile]["access"] != "passage":
+                    continue
+                came_from[(nx, nz)] = (cx, cz)
+                queue.append((nx, nz))
+        if goal_cell not in came_from:
+            self._path_cache[key] = ()
+            return []
+        path = []
+        cur = goal_cell
+        while cur != start_cell:
+            path.append((cur[0] + 0.5, cur[1] + 0.5))
+            cur = came_from[cur]
+        path.reverse()
+        self._path_cache[key] = tuple(path)
+        return path
+
+    def update_npcs_and_brawl(self, phase):
+        if self.brawl_cd_ticks > 0:
+            self.brawl_cd_ticks -= 1
+        if self.brawl_active_ticks > 0:
+            self.brawl_active_ticks -= 1
+            if self.brawl_noise_cd <= 0 and self.brawl_spec:
+                self.emit_noise(self.brawl_spec["position"], self.brawl_spec["radius"], "brawl", maskable=False)
+                self.brawl_noise_cd = int(2.2 * HZ)
+            else:
+                self.brawl_noise_cd -= 1
+        elif self.brawl_spec and self.reunited and phase == "meal_time":
+            cycle_num = self.ticks // ROUTINE_CYCLE_TICKS
+            cycle_tick = self.ticks % ROUTINE_CYCLE_TICKS
+            if self.brawl_cycle_triggered != cycle_num and cycle_tick >= self.brawl_seed_offset:
+                self.brawl_cycle_triggered = cycle_num
+                self.start_brawl("Bruno & Rico started fighting")
+
+        brawler_ids = self.brawl_spec["brawlers"] if self.brawl_spec else ()
+        for npc in self.npcs:
+            if self.brawl_active_ticks > 0 and npc.id in brawler_ids:
+                bx, bz = self.brawl_spec["position"]
+                side = -1.0 if npc.id == brawler_ids[0] else 1.0
+                jiggle = 0.14 * math.sin(self.ticks / HZ * 14.0 + side)
+                npc.x = bx + side * (0.40 + jiggle)
+                npc.z = bz + 0.08 * math.cos(self.ticks / HZ * 11.0 + side)
+                npc.dir_x = -side
+                npc.dir_z = 0.0
+                npc.state = "fighting"
+                continue
+
+            if npc.cell_bound:
+                nx = npc.home[0] + 0.65 * math.sin(self.ticks / HZ * 0.9 + npc.index * 1.2)
+                npc.dir_x = 1.0 if nx >= npc.x else -1.0
+                npc.dir_z = 0.0
+                npc.x, npc.z = nx, npc.home[1]
+                npc.state = "walking"
+                continue
+
+            if npc.archetype == "cook":
+                nx = npc.canteen[0] + 1.1 * math.sin(self.ticks / HZ * 0.55)
+                npc.dir_x = 1.0 if nx >= npc.x else -1.0
+                npc.dir_z = -1.0
+                npc.x, npc.z = nx, npc.canteen[1]
+                npc.state = "cooking"
+                continue
+
+            target = npc.canteen if phase == "meal_time" else npc.yard
+            goal_cell = (math.floor(target[0]), math.floor(target[1]))
+            cur_cell = (math.floor(npc.x), math.floor(npc.z))
+            if npc.goal_cell != goal_cell:
+                npc.goal_cell = goal_cell
+                npc.path = self._find_path(cur_cell, goal_cell)
+
+            if npc.path:
+                wx, wz = npc.path[0]
+                dx, dz = wx - npc.x, wz - npc.z
+                dist = math.hypot(dx, dz)
+                step = 2.15 / HZ
+                if dist <= step:
+                    npc.x, npc.z = wx, wz
+                    npc.path.pop(0)
+                else:
+                    npc.x += dx / dist * step
+                    npc.z += dz / dist * step
+                    npc.dir_x, npc.dir_z = dx / dist, dz / dist
+                npc.state = "walking"
+            else:
+                dx, dz = target[0] - npc.x, target[1] - npc.z
+                dist = math.hypot(dx, dz)
+                if dist > 0.08:
+                    step = min(dist, 2.0 / HZ)
+                    npc.x += dx / dist * step
+                    npc.z += dz / dist * step
+                    npc.dir_x, npc.dir_z = dx / dist, dz / dist
+                    npc.state = "walking"
+                else:
+                    if phase == "meal_time":
+                        npc.state = "eating"
+                    elif npc.archetype == "athlete":
+                        npc.state = "working_out"
+                        npc.dir_x, npc.dir_z = 0.0, 1.0
+                    elif npc.archetype == "hustler":
+                        npc.state = "shooting_pool"
+                        npc.dir_x, npc.dir_z = -1.0, 0.0
+                    elif npc.archetype == "bookworm":
+                        npc.state = "reading"
+                    else:
+                        npc.state = "idle"
+
     def near_lockpick_door(self, role):
         mark = self.near_access(self.players[role].pos)
         if not mark:
@@ -688,6 +926,87 @@ class CellBlockSession:
                     continue
                 mg["selected"] = self.boat_slot
                 mg["last_test"] = self.boat_test_result
+            elif mg["kind"] == "gym":
+                speed = 1.05 + mg["reps"] * 0.24
+                mg["cursor"] += mg["vel_dir"] * speed / HZ
+                if mg["cursor"] >= 1.0:
+                    mg["cursor"] = 1.0
+                    mg["vel_dir"] = -1
+                elif mg["cursor"] <= 0.0:
+                    mg["cursor"] = 0.0
+                    mg["vel_dir"] = 1
+                if mg["pulse_ticks"] > 0:
+                    mg["pulse_ticks"] -= 1
+            elif mg["kind"] == "pool":
+                if mg["stage"] == "aim":
+                    mg["aim"] += mg["aim_dir"] * 1.15 / HZ
+                    if mg["aim"] >= 0.92:
+                        mg["aim"] = 0.92
+                        mg["aim_dir"] = -1
+                    elif mg["aim"] <= -0.92:
+                        mg["aim"] = -0.92
+                        mg["aim_dir"] = 1
+                elif mg["stage"] == "power":
+                    mg["power"] += mg["power_dir"] * 1.35 / HZ
+                    if mg["power"] >= 1.0:
+                        mg["power"] = 1.0
+                        mg["power_dir"] = -1
+                    elif mg["power"] <= 0.08:
+                        mg["power"] = 0.08
+                        mg["power_dir"] = 1
+                elif mg["stage"] == "roll":
+                    mg["roll_ticks"] -= 1
+                    if mg["roll_ticks"] <= 0:
+                        if mg["shot_hit"]:
+                            mg["score"] += 1
+                            if mg["score"] >= mg["target_score"]:
+                                self.minigames[role] = None
+                                if self.pool_cd[role] <= 0:
+                                    self.favors[role] += 1
+                                    self.pool_cd[role] = POOL_FAVOR_CD_TICKS
+                                    self.players[role].feedback = "Won Pool! +1 Favor Token (hire a Brawler in Canteen!)"
+                                else:
+                                    self.players[role].feedback = "Won Pool! (Favor reward recharging)"
+                                continue
+                            mg["stage"] = "aim"
+                            mg["power"] = 0.15
+                            mg["target_aim"] = round(random.uniform(-0.62, 0.62), 2)
+                            mg["feedback"] = f"Pocketed! ({mg['score']}/{mg['target_score']}) · line up the next shot"
+                        else:
+                            mg["stage"] = "aim"
+                            mg["power"] = 0.15
+                            mg["feedback"] = "Missed pocket · align near the green line with medium+ power"
+
+    def _trigger_gym_lift(self, role, mg):
+        if mg["zone_min"] <= mg["cursor"] <= mg["zone_max"]:
+            mg["reps"] += 1
+            mg["last_result"] = "lift"
+            mg["pulse_ticks"] = int(0.45 * HZ)
+            mg["zone_min"] = min(0.41, mg["zone_min"] + 0.025)
+            mg["zone_max"] = max(0.59, mg["zone_max"] - 0.025)
+            if mg["reps"] >= mg["target_reps"]:
+                self.minigames[role] = None
+                self.strength_ticks[role] = STRENGTH_DURATION_TICKS
+                self.players[role].feedback = "Workout complete! +STRENGTH (90s): faster heavy carry & digging!"
+            else:
+                mg["feedback"] = f"Clean rep {mg['reps']}/{mg['target_reps']}! Keep pumping!"
+        else:
+            mg["last_result"] = "miss"
+            mg["pulse_ticks"] = int(0.35 * HZ)
+            mg["feedback"] = "Clang! Hit E or 1 inside the green sweet spot"
+            self.emit_noise(self.players[role].pos, 4.2, "gym_clang", maskable=True)
+
+    def _trigger_pool_action(self, role, mg):
+        if mg["stage"] == "aim":
+            mg["stage"] = "power"
+            mg["power"] = 0.12
+            mg["power_dir"] = 1
+            mg["feedback"] = "Aim locked! Press E or 1 to strike with medium+ power"
+        elif mg["stage"] == "power":
+            mg["stage"] = "roll"
+            mg["roll_ticks"] = int(0.85 * HZ)
+            mg["shot_hit"] = abs(mg["aim"] - mg["target_aim"]) <= 0.23 and mg["power"] >= 0.42
+            mg["feedback"] = "Smooth shot! Rolling to the pocket..." if mg["shot_hit"] else "Wide shot..."
 
     def minigame_view(self, role):
         mg = self.minigames[role]
@@ -715,6 +1034,44 @@ class CellBlockSession:
                 "last_test": self.boat_test_result,
                 "feedback": mg.get("feedback", ""),
                 "hint": "Press 1 (Bow) · 2 (Midship) · 3 (Stern) · Partner triggers Dock Test Lever · Move / G to close",
+            }
+        if mg["kind"] == "gym":
+            return {
+                "kind": "gym",
+                "title": "YARD GYM · 2.5D BENCH PRESS",
+                "reps": mg["reps"],
+                "target_reps": mg["target_reps"],
+                "cursor": round(mg["cursor"], 3),
+                "zone_min": mg["zone_min"],
+                "zone_max": mg["zone_max"],
+                "last_result": mg["last_result"],
+                "pulse": mg["pulse_ticks"] > 0,
+                "feedback": mg["feedback"],
+                "hint": "Press E or 1 inside the GREEN zone (3 reps -> +STRENGTH 90s) · Move / G to stop",
+            }
+        if mg["kind"] == "pool":
+            return {
+                "kind": "pool",
+                "title": "YARD BILLIARDS · 2.5D POOL TABLE",
+                "score": mg["score"],
+                "target_score": mg["target_score"],
+                "stage": mg["stage"],
+                "aim": round(mg["aim"], 3),
+                "target_aim": mg["target_aim"],
+                "power": round(mg["power"], 3),
+                "roll_progress": round(1.0 - mg["roll_ticks"] / (0.85 * HZ), 3) if mg["stage"] == "roll" else 0.0,
+                "shot_hit": mg["shot_hit"],
+                "feedback": mg["feedback"],
+                "hint": "Press E or 1 to lock aim, then E or 1 to strike (2 balls -> +1 Favor) · Move / G to leave",
+            }
+        if mg["kind"] == "cafeteria":
+            return {
+                "kind": "cafeteria",
+                "title": "CANTEEN COUNTER · 2.5D MEAL TRAY",
+                "portions": list(mg["portions"]),
+                "options": list(CAFETERIA_OPTIONS),
+                "feedback": mg["feedback"],
+                "hint": "Choose 2 portions: 1 Salad · 2 Hearty Stew · 3 Mash (grants MEAL ALIBI 45s) · Move / G to cancel",
             }
         return {}
 
@@ -748,7 +1105,8 @@ class CellBlockSession:
                 self._sync_carried_positions(role)
                 player.feedback = "Disembarked from boat"
             self.focus_ticks[role] = 0
-            factor = BULKY_FACTOR if self.bulky[role] else (CROUCH_FACTOR if want_crouch else 1.0)
+            bulky_factor = STRENGTH_BULKY_FACTOR if self.strength_ticks[role] > 0 else BULKY_FACTOR
+            factor = bulky_factor if self.bulky[role] else (CROUCH_FACTOR if want_crouch else 1.0)
             distance = (SPEED * factor) / HZ / math.hypot(dx, dz)
             if self.can_stand(player.x + dx * distance, player.z):
                 player.x += dx * distance
@@ -788,6 +1146,25 @@ class CellBlockSession:
                     mg["feedback"] = f"Plank fitted in Slot {slot} · partner test at Dock Lever!"
                     other = SMUG if role == NAV else NAV
                     self.players[other].feedback = f"{role} fitted plank in Slot {slot} · press E at Dock Test Lever"
+                return
+            if mg["kind"] == "gym" and action in ("use", "Triangle"):
+                self._trigger_gym_lift(role, mg)
+                return
+            if mg["kind"] == "pool" and action in ("use", "Triangle", "Circle", "Square"):
+                self._trigger_pool_action(role, mg)
+                return
+            if mg["kind"] == "cafeteria" and action in SYMBOLS:
+                idx = SYMBOLS.index(action)
+                if idx < len(CAFETERIA_OPTIONS) and len(mg["portions"]) < 2:
+                    choice = CAFETERIA_OPTIONS[idx]
+                    mg["portions"].append(choice)
+                    if len(mg["portions"]) >= 2:
+                        self.minigames[role] = None
+                        self.tray_cover_ticks[role] = TRAY_ALIBI_TICKS
+                        combo = " + ".join(mg["portions"])
+                        player.feedback = f"Tray ready ({combo}) · MEAL ALIBI active in Canteen (45s)!"
+                    else:
+                        mg["feedback"] = f"Added {choice} · pick 1 more portion (1/2/3)"
                 return
             if action == "use":
                 return
@@ -1026,6 +1403,48 @@ class CellBlockSession:
             player.feedback = f"Placed {passed['name']} in {pt['name']}"
             return
 
+        # 6. Hire a Canteen Brawler (costs 1 Favor Token earned at Pool).
+        brawler = self.near_brawler(role)
+        if brawler and self.brawl_active_ticks <= 0:
+            if self.brawl_cd_ticks > 0:
+                player.feedback = f"{brawler.name} is laying low ({math.ceil(self.brawl_cd_ticks / HZ)}s)"
+                return
+            if self.favors[role] >= 1:
+                self.favors[role] -= 1
+                self.start_brawl(f"{role} hired {brawler.name}")
+                return
+            player.feedback = f"{brawler.name}: Win at the Pool Table for a Favor Token first!"
+            return
+
+        # 7. Open 2.5D Activity Minigames (Yard Gym, Pool Table, Cafeteria Counter).
+        act_station = self.near_activity(role)
+        if act_station:
+            aid = act_station["id"]
+            if aid == "gym":
+                if self.bulky[role]:
+                    player.feedback = "Drop bulky cargo before using the gym bench"
+                    return
+                self.open_minigame(role, "gym", "gym", {
+                    "reps": 0, "target_reps": 3, "cursor": 0.1, "vel_dir": 1,
+                    "zone_min": 0.36, "zone_max": 0.64, "last_result": "", "pulse_ticks": 0,
+                    "feedback": "Hit E or 1 when the bar crosses the GREEN zone!",
+                })
+                return
+            if aid == "pool":
+                self.open_minigame(role, "pool", "pool", {
+                    "score": 0, "target_score": 2, "stage": "aim",
+                    "aim": 0.0, "aim_dir": 1, "target_aim": round(random.uniform(-0.55, 0.55), 2),
+                    "power": 0.15, "power_dir": 1, "roll_ticks": 0, "shot_hit": False,
+                    "feedback": "Lock your aim near the green guide line (press E or 1)",
+                })
+                return
+            if aid == "cafeteria":
+                self.open_minigame(role, "cafeteria", "cafeteria", {
+                    "portions": [],
+                    "feedback": "Chef Sal: Pick 2 portions (1 Salad · 2 Stew · 3 Mash)",
+                })
+                return
+
     def act_drop(self, role, sight):
         player = self.players[role]
         other = SMUG if role == NAV else NAV
@@ -1169,15 +1588,18 @@ class CellBlockSession:
                     continue
                 access = self.sector_access(role, phase)
                 visible_illegal = self.has_visible_contraband(role)
+                tile = self.tile_at(pos)
+                in_canteen = self.sectors.get(tile, "") == "mess_hall"
+                meal_alibi = in_canteen and self.tray_cover_ticks[role] > 0 and not self.bulky[role]
                 if access == "restricted":
                     rate = 2.0
                     immediate_capture = True
                 elif self.bulky[role]:
                     rate = 1.6
                     immediate_capture = True
-                elif visible_illegal:
+                elif visible_illegal and not meal_alibi:
                     rate = 1.15
-                elif access == "tolerated":
+                elif access == "tolerated" and not meal_alibi:
                     rate = 0.38
                 else:
                     rate = 0.0
@@ -1303,7 +1725,8 @@ class CellBlockSession:
         self.tunnel_digger = digger
         self.tunnel_mode = mode
         duration = DIG_QUIET_SECONDS if mode == "quiet" else DIG_FAST_SECONDS
-        self.tunnel_stage_progress += (1.0 / duration) / HZ
+        strength_mult = STRENGTH_DIG_MULT if self.strength_ticks[digger] > 0 else 1.0
+        self.tunnel_stage_progress += (strength_mult / duration) / HZ
         if self.tunnel_noise_cd <= 0:
             if mode == "quiet":
                 self.emit_noise(self.tunnel["entry"], 2.2, "dig_quiet", maskable=True)
@@ -1350,6 +1773,12 @@ class CellBlockSession:
                 self.frisk_grace[role] -= 1
             if self.step_noise_cd[role] > 0:
                 self.step_noise_cd[role] -= 1
+            if self.strength_ticks[role] > 0:
+                self.strength_ticks[role] -= 1
+            if self.tray_cover_ticks[role] > 0:
+                self.tray_cover_ticks[role] -= 1
+            if self.pool_cd[role] > 0:
+                self.pool_cd[role] -= 1
 
         for dist in self.distractors.values():
             if dist["active_ticks"] > 0:
@@ -1382,6 +1811,7 @@ class CellBlockSession:
         self.update_tunnel(inputs)
         if self.mode == "won":
             return
+        self.update_npcs_and_brawl(phase)
         self.update_guards(phase)
 
     # --- Contextual Prompt & Per-Role View ---
@@ -1452,6 +1882,16 @@ class CellBlockSession:
                 return f"E   Retrieve from {stash['name']}"
         if pt and not pt["item"] and self.inventory[role]:
             return f"E   Pass item through {pt['name']}"
+        brawler = self.near_brawler(role)
+        if brawler and self.brawl_active_ticks <= 0:
+            if self.brawl_cd_ticks > 0:
+                return f"{brawler.name} laying low ({math.ceil(self.brawl_cd_ticks / HZ)}s)"
+            if self.favors[role] >= 1:
+                return f"E   Hire {brawler.name} to start Canteen Brawl (1 Favor)"
+            return f"{brawler.name} · Earn 1 Favor at Pool Table to hire a brawl"
+        act_station = self.near_activity(role)
+        if act_station:
+            return f"E   Use {act_station['name']} (2.5D)"
         return ""
 
     def view(self, role):
@@ -1481,6 +1921,9 @@ class CellBlockSession:
             "bulky": self.items[self.bulky[role]]["name"] if self.bulky[role] else "",
             "masked": self.is_masked(player.pos),
             "frisked": self.is_being_frisked(role),
+            "strength": round(self.strength_ticks[role] / HZ, 1),
+            "meal_alibi": round(self.tray_cover_ticks[role] / HZ, 1),
+            "favors": self.favors[role],
             "prompt": self.context_prompt(role, phase),
         }
         if role == NAV:
@@ -1496,10 +1939,20 @@ class CellBlockSession:
                 hud["inspection"] = inspection
                 hud["reading"] = self.reading.get(role) == inspection
 
-        visible_prisoners = {}
-        for i, (name, (x, z)) in enumerate(self.prisoners.items()):
-            pos = (x + 0.65 * math.sin(self.ticks / HZ * 0.9 + i * 1.2), z)
-            visible_prisoners[name] = pos
+        visible_prisoners = {
+            npc.id: npc.pos for npc in self.npcs if npc.cell_bound
+        }
+        npc_list = [
+            {
+                "id": npc.id,
+                "name": npc.name,
+                "archetype": npc.archetype,
+                "pos": npc.pos,
+                "dir": (npc.dir_x, npc.dir_z),
+                "state": npc.state,
+            }
+            for npc in self.npcs
+        ]
 
         focus_ready = role == NAV and self.focus_ticks[role] >= FOCUS_READY_TICKS
         visible_guards = {}
@@ -1589,6 +2042,16 @@ class CellBlockSession:
             "role": role,
             "position": player.pos,
             "prisoners": visible_prisoners,
+            "npcs": npc_list,
+            "brawl": {
+                "active": self.brawl_active_ticks > 0,
+                "remaining": round(self.brawl_active_ticks / HZ, 1),
+                "pos": self.brawl_spec["position"],
+            } if self.brawl_spec else {},
+            "activities": [
+                {"id": a["id"], "name": a["name"], "pos": a["position"]}
+                for a in self.activities.values()
+            ],
             "guards": visible_guards,
             "items": world_items,
             "stashes": stashes,

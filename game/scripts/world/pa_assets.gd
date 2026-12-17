@@ -345,6 +345,8 @@ func _build_props() -> void:
 	props["boat"] = _make_boat()
 	props["boat_repaired"] = _make_boat_repaired()
 	props["dock_lever"] = _make_dock_lever()
+	props["gym_bench"] = _make_gym_bench()
+	props["gym_rack"] = _make_gym_rack()
 	props["panel_idle"] = _make_panel(Color("4c788a"))
 	props["panel_active"] = _make_panel(Color("f2cc5a"))
 	props["panel_error"] = _make_panel(Color("e8564a"))
@@ -675,6 +677,30 @@ func _make_dock_lever() -> ImageTexture:
 	return _tex(img)
 
 
+func _make_gym_bench() -> ImageTexture:
+	var img := Image.create_empty(96, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	_fill_rrect(img, 4, 4, 88, 56, 5, Color("2c343b"), INK, 2.4)
+	# Red padded bench cushion
+	_fill_rrect(img, 18, 20, 60, 24, 4, Color("a83228"), INK, 2.4)
+	# Chrome barbell & cast iron plates lying across the rack end
+	_draw_seg(img, Vector2(28, 8), Vector2(28, 56), 4.0, Color("d4e0e6"))
+	_fill_rrect(img, 21, 7, 14, 8, 2, Color("181d22"), INK, 1.8)
+	_fill_rrect(img, 21, 49, 14, 8, 2, Color("181d22"), INK, 1.8)
+	return _tex(img)
+
+
+func _make_gym_rack() -> ImageTexture:
+	var img := Image.create_empty(84, 40, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	_fill_rrect(img, 4, 6, 76, 28, 4, Color("46545e"), INK, 2.4)
+	for dx in [16.0, 34.0, 52.0, 68.0]:
+		_fill_circle(img, dx, 14.0, 5.5, Color("1d2329"), INK, 1.6)
+		_fill_circle(img, dx, 26.0, 5.5, Color("1d2329"), INK, 1.6)
+		_draw_seg(img, Vector2(dx, 14.0), Vector2(dx, 26.0), 3.0, Color("ccd8de"))
+	return _tex(img)
+
+
 func _make_panel(screen: Color) -> ImageTexture:
 	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
@@ -732,6 +758,11 @@ func _build_characters() -> void:
 	characters["Smuggler"] = _make_character_set(Color("e67d32"), Color("b85a1c"), Color("d9ad84"), Color("24201d"), false)
 	characters["Guard"] = _make_character_set(Color("244154"), Color("182d3b"), Color("e6bd95"), Color("162636"), true)
 	characters["Prisoner"] = _make_character_set(Color("d68849"), Color("a6632d"), Color("d9b08c"), Color("4a382c"), false)
+	characters["Athlete"] = _make_character_set(Color("5d788c"), Color("3f5566"), Color("d6a47c"), Color("292320"), false)
+	characters["Hustler"] = _make_character_set(Color("8f7b44"), Color("66562b"), Color("e3b994"), Color("2b1f1a"), false)
+	characters["Brawler"] = _make_character_set(Color("b34836"), Color("7d2d20"), Color("d19f78"), Color("1c1918"), false)
+	characters["Bookworm"] = _make_character_set(Color("9c8565"), Color("735f45"), Color("e6be9a"), Color("4a3b2c"), false)
+	characters["Cook"] = _make_character_set(Color("edeae0"), Color("c4bfb0"), Color("e3b891"), Color("f5f3ec"), false)
 	characters["hand_light"] = _make_hand(Color("e3b891"))
 	characters["hand_med"] = _make_hand(Color("d9ad84"))
 	characters["timber_carry"] = _make_timber_carry()

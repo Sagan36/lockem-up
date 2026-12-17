@@ -41,6 +41,11 @@ func _ready() -> void:
 	_register("pin_slip", _synth_clatter(), -10.0)
 	_register("rug_slide", _synth_rustle(0.18), -11.0)
 	_register("boat_fit", _synth_thud(220.0, 110.0, 0.12), -10.0)
+	_register("pool_hit", _synth_thud(920.0, 280.0, 0.055), -9.0)
+	_register("pool_sink", _synth_chime([392.0, 587.33, 783.99], 0.065), -9.0)
+	_register("gym_rep", _synth_chime([293.66, 440.0], 0.075), -9.0)
+	_register("tray_scoop", _synth_chime([520.0, 680.0], 0.045), -11.0)
+	_register("brawl_start", _synth_clatter(), -7.0)
 
 
 func _register(sfx_name: String, stream: AudioStreamWAV, vol_db: float) -> void:
@@ -138,14 +143,45 @@ func compare_views(old: Dictionary, now: Dictionary) -> void:
 	elif str(now_boat.get("test_result", "")) != str(old_boat.get("test_result", "")) and str(now_boat.get("test_result", "")) in ["too_bow", "too_stern", "no_plank"]:
 		play("panel_error")
 
-	# Lockpick pin set / slip cues
+	var old_hud: Dictionary = old.get("hud", {})
+	var now_hud: Dictionary = now.get("hud", {})
+
+	# Canteen Brawl erupted
+	var old_brawl: Dictionary = old.get("brawl", {})
+	var now_brawl: Dictionary = now.get("brawl", {})
+	if bool(now_brawl.get("active", false)) and not bool(old_brawl.get("active", false)):
+		play("brawl_start")
+
+	# Lockpick, Gym, Pool & Cafeteria minigame cues
 	var old_mg: Dictionary = old.get("minigame", {})
 	var now_mg: Dictionary = now.get("minigame", {})
-	if str(now_mg.get("kind", "")) == "lockpick" and str(old_mg.get("kind", "")) == "lockpick":
+	var now_kind := str(now_mg.get("kind", ""))
+	var old_kind := str(old_mg.get("kind", ""))
+	if now_kind == "lockpick" and old_kind == "lockpick":
 		if int(now_mg.get("pin", 0)) > int(old_mg.get("pin", 0)):
 			play("pin_click", 0.05)
 		elif str(now_mg.get("feedback", "")).begins_with("Slip!") and str(now_mg.get("feedback", "")) != str(old_mg.get("feedback", "")):
 			play("pin_slip", 0.08)
+	elif now_kind == "gym" and old_kind == "gym":
+		if int(now_mg.get("reps", 0)) > int(old_mg.get("reps", 0)):
+			play("gym_rep", 0.05)
+		elif str(now_mg.get("last_result", "")) == "miss" and str(now_mg.get("feedback", "")) != str(old_mg.get("feedback", "")):
+			play("pin_slip", 0.08)
+	elif now_kind == "pool" and old_kind == "pool":
+		if str(now_mg.get("stage", "")) == "roll" and str(old_mg.get("stage", "")) != "roll":
+			play("pool_hit", 0.06)
+		elif int(now_mg.get("score", 0)) > int(old_mg.get("score", 0)):
+			play("pool_sink", 0.04)
+	elif now_kind == "cafeteria" and old_kind == "cafeteria":
+		if (now_mg.get("portions", []) as Array).size() > (old_mg.get("portions", []) as Array).size():
+			play("tray_scoop", 0.06)
+	elif not old_kind.is_empty() and now_kind.is_empty():
+		if float(now_hud.get("strength", 0.0)) > float(old_hud.get("strength", 0.0)) + 10.0:
+			play("panel_accept")
+		elif int(now_hud.get("favors", 0)) > int(old_hud.get("favors", 0)):
+			play("pool_sink")
+		elif float(now_hud.get("meal_alibi", 0.0)) > float(old_hud.get("meal_alibi", 0.0)) + 10.0:
+			play("tray_scoop")
 
 	# Capture
 	if int(now.get("captures", 0)) > int(old.get("captures", 0)):
@@ -157,9 +193,6 @@ func compare_views(old: Dictionary, now: Dictionary) -> void:
 	var now_phase := str(now.get("routine", {}).get("phase", ""))
 	if not old_phase.is_empty() and old_phase != now_phase:
 		play("phase_bell")
-
-	var old_hud: Dictionary = old.get("hud", {})
-	var now_hud: Dictionary = now.get("hud", {})
 
 	# Panel state changes
 	var old_panel := str(old_hud.get("panel", ""))

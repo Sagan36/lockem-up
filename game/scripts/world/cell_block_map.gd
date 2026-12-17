@@ -31,8 +31,10 @@ var overlay_layer: Node2D
 var dynamic_state := {}
 
 var guard_nodes := {}
+var npc_nodes := {}
 var item_nodes := {}
 var distractor_nodes := {}
+var activity_labels := {}
 var tunnel_entry_node: Node2D
 var tunnel_exit_node: Node2D
 var boat_sprite: Sprite2D
@@ -135,13 +137,23 @@ func _process(delta: float) -> void:
 			target_col = Color("8aa7d1")
 		world_tint.color = world_tint.color.lerp(target_col, clampf(delta * 2.5, 0.0, 1.0))
 
-	# Smoothly animate visible guards every frame.
+	# Smoothly animate visible guards and all 18 NPCs every frame.
 	for guard_var in guard_nodes.values():
 		var gnode: Node2D = guard_var
 		if gnode.visible and gnode.has_meta("target_pos"):
 			var tpos: Vector2 = gnode.get_meta("target_pos")
 			var tdir: Vector2 = gnode.get_meta("target_dir", Vector2(0.0, 1.0))
 			animate_character(gnode, tpos, delta, false, false, tdir)
+
+	for npc_var in npc_nodes.values():
+		var nnode: Node2D = npc_var
+		if nnode.visible and nnode.has_meta("target_pos"):
+			var npos: Vector2 = nnode.get_meta("target_pos")
+			var ndir: Vector2 = nnode.get_meta("target_dir", Vector2(0.0, 1.0))
+			animate_character(nnode, npos, delta, false, false, ndir)
+			if str(nnode.get_meta("npc_state", "")) == "working_out":
+				var body: Sprite2D = nnode.get_node("Body")
+				body.position.y = -absf(sin(anim_time * 5.0 + nnode.position.x)) * 4.0
 
 	# Subtle gentle float for collectible world items.
 	for item_var in item_nodes.values():
@@ -322,6 +334,7 @@ func _build_floor_stencils() -> void:
 		{"text": "CELL", "pos": Vector2(33.5, 4.9), "size": 30},
 		{"text": "WEST WING", "pos": Vector2(9.5, 10.5), "size": 36},
 		{"text": "EAST WING", "pos": Vector2(27.5, 10.5), "size": 36},
+		{"text": "YARD GYM", "pos": Vector2(11.0, 21.5), "size": 28},
 		{"text": "COURTYARD", "pos": Vector2(18.5, 24.5), "size": 52},
 		{"text": "LIBRARY", "pos": Vector2(5.5, 34.5), "size": 34},
 		{"text": "CANTEEN", "pos": Vector2(18.5, 34.5), "size": 46},
@@ -467,7 +480,10 @@ func _build_room_decor() -> void:
 	]:
 		_add_sprite(assets.props["drain_grate"], gp * TILE, Vector2(TILE * 0.76, TILE * 0.76), 8)
 
-	# 3. Recreation & Common Room props (Pool table, Ping-Pong, Foosball, Vending, Water Cooler, Plants!)
+	# 3. Recreation & Common Room props (Yard Gym, Pool table, Ping-Pong, Foosball, Vending, Water Cooler, Plants!)
+	_add_sprite(assets.props["gym_bench"], Vector2(9.6, 20.6) * TILE, Vector2(TILE * 1.75, TILE * 1.15), 10)
+	_add_sprite(assets.props["gym_bench"], Vector2(12.2, 20.6) * TILE, Vector2(TILE * 1.75, TILE * 1.15), 10)
+	_add_sprite(assets.props["gym_rack"], Vector2(11.0, 19.3) * TILE, Vector2(TILE * 1.65, TILE * 0.80), 10)
 	_add_sprite(assets.props["pool_table"], Vector2(2.4, 24.0) * TILE, Vector2(TILE * 1.65, TILE * 2.55), 11)
 	_add_sprite(assets.props["ping_pong"], Vector2(34.4, 24.0) * TILE, Vector2(TILE * 1.65, TILE * 2.55), 11)
 	_add_sprite(assets.props["foosball"], Vector2(18.5, 32.5) * TILE, Vector2(TILE * 1.35, TILE * 2.1), 11)
@@ -694,10 +710,14 @@ func update_dynamic(next: Dictionary) -> void:
 	if next.is_empty():
 		for gn_var in guard_nodes.values():
 			(gn_var as Node2D).hide()
+		for nn_var in npc_nodes.values():
+			(nn_var as Node2D).hide()
 		for in_var in item_nodes.values():
 			(in_var as Node2D).hide()
 		for dn_var in distractor_nodes.values():
 			(dn_var as Node2D).hide()
+		for al_var in activity_labels.values():
+			(al_var as Label).hide()
 		if tunnel_entry_node:
 			tunnel_entry_node.hide()
 		if tunnel_exit_node:
@@ -832,6 +852,92 @@ func update_dynamic(next: Dictionary) -> void:
 		_update_tunnel_nodes(next["tunnel"])
 	if next.has("boat"):
 		_update_boat_nodes(next["boat"])
+	if next.has("npcs"):
+		_update_npc_nodes(next["npcs"])
+	if next.has("activities"):
+		_update_activity_labels(next["activities"])
+
+
+func _npc_kind_for(archetype: String) -> String:
+	match archetype:
+		"athlete": return "Athlete"
+		"hustler": return "Hustler"
+		"brawler": return "Brawler"
+		"bookworm": return "Bookworm"
+		"cook": return "Cook"
+		_: return "Prisoner"
+
+
+func _update_npc_nodes(npcs: Array) -> void:
+	var seen := {}
+	for n_var in npcs:
+		var npc: Dictionary = n_var
+		var nid := str(npc.id)
+		seen[nid] = true
+		if not npc_nodes.has(nid):
+			var kind := _npc_kind_for(str(npc.get("archetype", "inmate")))
+			var created := make_character(kind)
+			var ntag := Label.new()
+			ntag.name = "NpcTag"
+			ntag.add_theme_font_size_override("font_size", 10)
+			ntag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			ntag.size = Vector2(96.0, 16.0)
+			ntag.position = Vector2(-48.0, -36.0)
+			ntag.z_index = 5
+			created.add_child(ntag)
+			npc_nodes[nid] = created
+		var nnode: Node2D = npc_nodes[nid]
+		var npos := world_position(npc.pos)
+		var ndir := Vector2(float(npc.dir[0]), float(npc.dir[1]))
+		if not nnode.visible:
+			nnode.position = npos
+		nnode.set_meta("target_pos", npos)
+		nnode.set_meta("target_dir", ndir)
+		var st := str(npc.get("state", "idle"))
+		nnode.set_meta("npc_state", st)
+		var lbl: Label = nnode.get_node("NpcTag")
+		var arch := str(npc.get("archetype", "inmate"))
+		if st == "fighting":
+			lbl.text = "BRAWL!"
+			lbl.modulate = Color("ff5c52")
+		elif arch == "brawler":
+			lbl.text = "%s [E]" % str(npc.get("name", "Brawler"))
+			lbl.modulate = Color("ff9e6b")
+		elif arch == "cook":
+			lbl.text = "Chef Sal"
+			lbl.modulate = Color("f2ebd9")
+		elif arch == "athlete" and st == "working_out":
+			lbl.text = "Lifting"
+			lbl.modulate = Color("8ef0c8")
+		elif arch == "hustler" and st == "shooting_pool":
+			lbl.text = str(npc.get("name", ""))
+			lbl.modulate = Color("ffe082")
+		else:
+			lbl.text = ""
+		nnode.show()
+	for id_var in npc_nodes:
+		var nid := str(id_var)
+		if not seen.has(nid):
+			(npc_nodes[nid] as Node2D).hide()
+
+
+func _update_activity_labels(activities: Array) -> void:
+	for a_var in activities:
+		var act: Dictionary = a_var
+		var aid := str(act.id)
+		if not activity_labels.has(aid):
+			var lbl := Label.new()
+			lbl.add_theme_font_size_override("font_size", 11)
+			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			lbl.size = Vector2(180.0, 20.0)
+			lbl.z_index = 21
+			lbl.modulate = Color("7ef0d6")
+			add_child(lbl)
+			activity_labels[aid] = lbl
+		var l: Label = activity_labels[aid]
+		l.position = world_position(act.pos) + Vector2(-90.0, 18.0)
+		l.text = "%s [E]" % str(act.name).to_upper()
+		l.show()
 
 
 func _update_tunnel_nodes(tunnel: Dictionary) -> void:
@@ -1088,6 +1194,19 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 			var pulse2 := 0.16 + 0.07 * sin(anim_time * 4.0)
 			canvas.draw_circle(bpos, 2.0 * TILE, Color(0.28, 0.92, 0.62, pulse2 if boarded_count > 0 else 0.10))
 			canvas.draw_arc(bpos, 2.0 * TILE, 0.0, TAU, 36, Color(0.42, 0.96, 0.72, 0.90), 3.0)
+
+	# 8. Activity station rings (2.5D Pool, Yard Gym, Cafeteria Counter) & Canteen Brawl burst!
+	for a_var in dynamic_state.get("activities", []):
+		var act: Dictionary = a_var
+		var apos := world_position(act.pos)
+		canvas.draw_arc(apos, 20.0, 0.0, TAU, 22, Color(0.45, 0.92, 0.80, 0.82), 2.5)
+
+	var brawl: Dictionary = dynamic_state.get("brawl", {})
+	if bool(brawl.get("active", false)):
+		var br_pos := world_position(brawl.pos)
+		var r_wave := (1.1 + 0.35 * sin(anim_time * 9.0)) * TILE
+		canvas.draw_circle(br_pos, r_wave, Color(0.98, 0.28, 0.22, 0.22))
+		canvas.draw_arc(br_pos, r_wave, 0.0, TAU, 28, Color(1.0, 0.42, 0.26, 0.92), 3.2)
 
 
 func world_position(coords: Array) -> Vector2:

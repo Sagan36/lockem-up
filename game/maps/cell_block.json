@@ -240,6 +240,38 @@
       "pins": 3
     }
   },
+  "activities": {
+    "gym": {"name": "Yard Gym (Bench Press)", "position": [10.5, 22.0]},
+    "pool": {"name": "Pool Table", "position": [3.8, 24.0]},
+    "cafeteria": {"name": "Serving Counter", "position": [18.5, 35.5]}
+  },
+  "brawl": {
+    "position": [20.5, 33.5],
+    "brawlers": ["brawler_bruno", "brawler_rico"],
+    "radius": 9.5,
+    "duration": 14.0,
+    "cooldown": 28.0
+  },
+  "npcs": [
+    {"id": "left_inner", "name": "Inmate 102", "archetype": "inmate", "home": [9.5, 4.5], "yard": [15.5, 20.5], "canteen": [13.5, 31.5]},
+    {"id": "left_outer", "name": "Inmate 103", "archetype": "inmate", "home": [15.5, 4.5], "yard": [21.5, 20.5], "canteen": [16.5, 31.5]},
+    {"id": "right_inner", "name": "Inmate 104", "archetype": "inmate", "home": [21.5, 4.5], "yard": [23.5, 23.0], "canteen": [22.5, 31.5]},
+    {"id": "right_outer", "name": "Inmate 105", "archetype": "inmate", "home": [27.5, 4.5], "yard": [30.5, 22.5], "canteen": [24.5, 33.5]},
+    {"id": "athlete_1", "name": "Tank", "archetype": "athlete", "home": [9.5, 3.5], "yard": [9.2, 21.2], "canteen": [14.5, 35.5]},
+    {"id": "athlete_2", "name": "Diesel", "archetype": "athlete", "home": [15.5, 3.5], "yard": [11.8, 21.0], "canteen": [16.5, 35.5]},
+    {"id": "athlete_3", "name": "Vance", "archetype": "athlete", "home": [21.5, 3.5], "yard": [13.2, 21.8], "canteen": [20.5, 35.5]},
+    {"id": "athlete_4", "name": "Koda", "archetype": "athlete", "home": [27.5, 3.5], "yard": [9.5, 22.8], "canteen": [22.5, 35.5]},
+    {"id": "hustler_1", "name": "Slick Eddie", "archetype": "hustler", "home": [10.5, 4.8], "yard": [4.6, 23.2], "canteen": [17.5, 33.5]},
+    {"id": "hustler_2", "name": "Milo", "archetype": "hustler", "home": [26.5, 4.8], "yard": [4.6, 25.0], "canteen": [18.5, 33.5]},
+    {"id": "brawler_bruno", "name": "Bruno", "archetype": "brawler", "home": [14.5, 4.8], "yard": [20.5, 26.5], "canteen": [19.8, 33.5]},
+    {"id": "brawler_rico", "name": "Rico", "archetype": "brawler", "home": [22.5, 4.8], "yard": [21.8, 26.5], "canteen": [21.2, 33.5]},
+    {"id": "bookworm_1", "name": "Arthur", "archetype": "bookworm", "home": [8.5, 4.5], "yard": [5.5, 33.5], "canteen": [12.5, 33.5]},
+    {"id": "bookworm_2", "name": "Leo", "archetype": "bookworm", "home": [28.5, 4.5], "yard": [4.5, 35.5], "canteen": [13.5, 33.5]},
+    {"id": "yard_walker_1", "name": "Gabe", "archetype": "inmate", "home": [16.5, 4.5], "yard": [31.5, 24.5], "canteen": [19.5, 31.5]},
+    {"id": "yard_walker_2", "name": "Sam", "archetype": "inmate", "home": [20.5, 4.5], "yard": [29.5, 26.5], "canteen": [23.5, 31.5]},
+    {"id": "yard_walker_3", "name": "Cruz", "archetype": "inmate", "home": [14.5, 3.5], "yard": [14.5, 26.5], "canteen": [12.5, 35.5]},
+    {"id": "canteen_cook", "name": "Chef Sal", "archetype": "cook", "home": [18.5, 37.4], "yard": [18.5, 37.4], "canteen": [18.5, 37.4]}
+  ],
   "acoustics": {
     "wall": 0.3,
     "bars": 0.85,

@@ -470,3 +470,106 @@ class CellBlockTests(unittest.TestCase):
         self.assertEqual(game.mode, "play")
         game.tick({})
         self.assertEqual(game.ticks, ticks_before + 1)
+
+    def test_yard_gym_minigame_grants_strength_for_bulky_and_digging(self):
+        game = CellBlockSession()
+        n = game.players[NAV]
+        n.x, n.z = 32.5, 43.5
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.bulky[NAV], "boat_timber")
+        x0 = n.x
+        for _ in range(10):
+            game.tick({NAV: {"held": ["left"]}})
+        base_bulky_dx = x0 - n.x
+
+        # Drop timber, go to Yard Gym, hit 3 clean reps in the green zone.
+        game.tick({NAV: {"press": ["drop"]}})
+        n.x, n.z = game.activities["gym"]["position"]
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.minigames[NAV]["kind"], "gym")
+        for _ in range(3):
+            mg = game.minigames[NAV]
+            for _ in range(120):
+                game.tick({})
+                if mg["zone_min"] <= mg["cursor"] <= mg["zone_max"]:
+                    break
+            game.tick({NAV: {"press": ["use"]}})
+        self.assertIsNone(game.minigames[NAV])
+        self.assertGreater(game.strength_ticks[NAV], 0)
+
+        # Pick timber back up -> +STRENGTH makes bulky carry noticeably faster!
+        n.x, n.z = game.items["boat_timber"]["position"]
+        game.tick({NAV: {"press": ["use"]}})
+        x1 = n.x
+        for _ in range(10):
+            game.tick({NAV: {"held": ["left"]}})
+        strong_bulky_dx = x1 - n.x
+        self.assertGreater(strong_bulky_dx, base_bulky_dx * 1.25)
+
+    def test_pool_minigame_favors_and_hired_canteen_brawl(self):
+        game = CellBlockSession()
+        n = game.players[NAV]
+        n.x, n.z = game.activities["pool"]["position"]
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.minigames[NAV]["kind"], "pool")
+
+        # Sink 2 pool shots to earn +1 Favor Token.
+        for _ in range(2):
+            mg = game.minigames[NAV]
+            for _ in range(180):
+                game.tick({})
+                if abs(mg["aim"] - mg["target_aim"]) <= 0.12:
+                    break
+            game.tick({NAV: {"press": ["use"]}})  # Lock aim
+            for _ in range(120):
+                game.tick({})
+                if mg["power"] >= 0.65:
+                    break
+            game.tick({NAV: {"press": ["use"]}})  # Strike
+            for _ in range(60):
+                game.tick({})
+                if game.minigames[NAV] is None or game.minigames[NAV]["stage"] == "aim":
+                    break
+        self.assertIsNone(game.minigames[NAV])
+        self.assertEqual(game.favors[NAV], 1)
+
+        # Hire Bruno to spark an on-demand Canteen Brawl pulling the Canteen Guard!
+        bruno = game.npc_by_id["brawler_bruno"]
+        n.x, n.z = bruno.x, bruno.z
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.favors[NAV], 0)
+        self.assertGreater(game.brawl_active_ticks, 0)
+        self.assertEqual(bruno.state, "fighting")
+        mess_guard = next(g for g in game.guards if g.id == "mess_patrol")
+        self.assertEqual(mess_guard.state, "investigating")
+
+    def test_cafeteria_tray_minigame_meal_alibi_and_18_npcs_routine(self):
+        game = CellBlockSession()
+        view = game.view(NAV)
+        self.assertEqual(len(view["npcs"]), 18)
+
+        # Advance into meal_time and confirm athletes start walking toward Canteen.
+        athlete = game.npc_by_id["athlete_1"]
+        start_pos = athlete.pos
+        game.ticks = int(46 * 60)
+        for _ in range(40):
+            game.tick({})
+        self.assertNotEqual(athlete.pos, start_pos)
+
+        # Open Cafeteria Tray minigame, pick 1 portion, cancel cleanly -> no alibi granted.
+        s = game.players[SMUG]
+        s.x, s.z = game.activities["cafeteria"]["position"]
+        game.tick({SMUG: {"press": ["use"]}})
+        self.assertEqual(game.minigames[SMUG]["kind"], "cafeteria")
+        game.tick({SMUG: {"press": ["Triangle"]}})
+        game.tick({SMUG: {"held": ["left"]}})
+        self.assertIsNone(game.minigames[SMUG])
+        self.assertEqual(game.tray_cover_ticks[SMUG], 0)
+
+        # Re-open and pick 2 portions -> grants MEAL ALIBI!
+        s.x, s.z = game.activities["cafeteria"]["position"]
+        game.tick({SMUG: {"press": ["use"]}})
+        game.tick({SMUG: {"press": ["Triangle"]}})
+        game.tick({SMUG: {"press": ["Circle"]}})
+        self.assertIsNone(game.minigames[SMUG])
+        self.assertGreater(game.tray_cover_ticks[SMUG], 0)

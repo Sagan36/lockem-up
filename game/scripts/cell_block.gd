@@ -33,6 +33,7 @@ var target_zoom := DEFAULT_ZOOM
 var inv_panel: PanelContainer
 var inv_slots: Array[Label] = []
 var bulky_slot: Label
+var status_slot: Label
 var minigame_overlay: MinigameOverlay
 var pause_overlay: ColorRect
 var victory_overlay: ColorRect
@@ -214,20 +215,21 @@ func apply_view(next: Dictionary) -> void:
 	var panel: String = next.hud.get("panel", "accepted" if "A" in next.doors else "idle")
 	block.update_props(next.doors, panel)
 	block.update_dynamic(next)
-	for id_var in prisoners:
-		var pid: String = str(id_var)
-		var p_existing: Node2D = prisoners[pid]
-		p_existing.visible = next.prisoners.has(pid)
-	for id_var in next.prisoners:
-		var pid: String = str(id_var)
-		if not prisoners.has(pid):
-			prisoners[pid] = block.make_character("Prisoner")
-		var pnode: Node2D = prisoners[pid]
-		var target := block.world_position(next.prisoners[pid])
-		if not pnode.visible:
-			pnode.position = target
-		prisoner_targets[pid] = target
-		pnode.show()
+	if not next.has("npcs"):
+		for id_var in prisoners:
+			var pid: String = str(id_var)
+			var p_existing: Node2D = prisoners[pid]
+			p_existing.visible = next.prisoners.has(pid)
+		for id_var in next.prisoners:
+			var pid: String = str(id_var)
+			if not prisoners.has(pid):
+				prisoners[pid] = block.make_character("Prisoner")
+			var pnode: Node2D = prisoners[pid]
+			var target := block.world_position(next.prisoners[pid])
+			if not pnode.visible:
+				pnode.position = target
+			prisoner_targets[pid] = target
+			pnode.show()
 	if next.has("partner") and not partner_avatar.visible:
 		partner_avatar.position = block.world_position(next.partner)
 	partner_avatar.visible = next.has("partner")
@@ -281,6 +283,12 @@ func update_hud() -> void:
 		contact_parts.append("Patrol read active")
 	if bool(hud.get("frisked", false)):
 		contact_parts.append("BEING FRISKED!")
+	if float(hud.get("strength", 0.0)) > 0.0:
+		contact_parts.append("+STRENGTH %ds" % int(ceil(float(hud.get("strength", 0.0)))))
+	if float(hud.get("meal_alibi", 0.0)) > 0.0:
+		contact_parts.append("MEAL ALIBI %ds" % int(ceil(float(hud.get("meal_alibi", 0.0)))))
+	if bool(view.get("brawl", {}).get("active", false)):
+		contact_parts.append("CANTEEN BRAWL!")
 	if int(view.get("captures", 0)) > 0:
 		contact_parts.append("Captures: %d" % int(view.get("captures", 0)))
 	if contact_parts.is_empty():
@@ -420,6 +428,12 @@ func _build_inventory_hud() -> void:
 	bulky_slot.modulate = Color("8a9aa3")
 	vbox.add_child(bulky_slot)
 
+	status_slot = Label.new()
+	status_slot.text = "Favors: 0  ·  Buffs: None"
+	status_slot.add_theme_font_size_override("font_size", 13)
+	status_slot.modulate = Color("86b3bd")
+	vbox.add_child(status_slot)
+
 	inv_panel.hide()
 	$HUD.add_child(inv_panel)
 
@@ -442,8 +456,17 @@ func _update_inventory_hud(hud: Dictionary) -> void:
 		bulky_slot.text = "Heavy Load:  None"
 		bulky_slot.modulate = Color("7b8c96")
 	else:
-		bulky_slot.text = "Heavy Load:  %s [SLOW]" % bulky
-		bulky_slot.modulate = Color("ff8c5a")
+		var fast_tag := "[+STR]" if float(hud.get("strength", 0.0)) > 0.0 else "[SLOW]"
+		bulky_slot.text = "Heavy Load:  %s %s" % [bulky, fast_tag]
+		bulky_slot.modulate = Color("8ef0c8") if float(hud.get("strength", 0.0)) > 0.0 else Color("ff8c5a")
+	var favors := int(hud.get("favors", 0))
+	var buffs := PackedStringArray()
+	if float(hud.get("strength", 0.0)) > 0.0:
+		buffs.append("STR %ds" % int(ceil(float(hud.get("strength", 0.0)))))
+	if float(hud.get("meal_alibi", 0.0)) > 0.0:
+		buffs.append("ALIBI %ds" % int(ceil(float(hud.get("meal_alibi", 0.0)))))
+	status_slot.text = "Favors: %d  ·  %s" % [favors, ", ".join(buffs) if not buffs.is_empty() else "No buffs"]
+	status_slot.modulate = Color("ffe082") if favors > 0 or not buffs.is_empty() else Color("7b8c96")
 
 
 func request_restart() -> void:
