@@ -1,4 +1,4 @@
-extends Node3D
+extends Node2D
 
 const Controls := preload("res://scripts/controls.gd")
 const CellBlockMap := preload("res://scripts/world/cell_block_map.gd")
@@ -13,8 +13,9 @@ const PHASE_NAMES := {
 const ACCESS_NAMES := {
 	"allowed": "ALLOWED", "tolerated": "TOLERATED", "restricted": "RESTRICTED",
 }
-const CAM_OFFSET := Vector3(0.0, 22.0, 5.2)
-const CAM_SIZE := 12.5
+const DEFAULT_ZOOM := 0.82
+const MIN_ZOOM := 0.56
+const MAX_ZOOM := 1.35
 
 var controls := Controls.new()
 var lobby := Lobby.new()
@@ -23,16 +24,17 @@ var online: Online
 var view := {}
 var role := ""
 var room_code := ""
-var local_avatar: Node3D
-var partner_avatar: Node3D
+var local_avatar: Node2D
+var partner_avatar: Node2D
 var prisoners := {}
 var prisoner_targets := {}
+var target_zoom := DEFAULT_ZOOM
 var inv_panel: PanelContainer
 var inv_slots: Array[Label] = []
 var bulky_slot: Label
 
 @onready var block: CellBlockMap = $Block
-@onready var camera: Camera3D = $Block/Camera3D
+@onready var camera: Camera2D = $Block/Camera2D
 @onready var heading: Label = %Heading
 @onready var objective: Label = %Objective
 @onready var contact: Label = %Contact
@@ -45,8 +47,8 @@ func _ready() -> void:
 	get_window().title = "Lock’em Up"
 	get_window().min_size = Vector2i(800, 450)
 	get_window().focus_exited.connect(controls.clear)
-	lobby.title_note = "PRISON HD-2D · TIER 1"
-	lobby.play_hint = "Two players · 2.5D HD-2D · Routine, Guards, Frisking, Stealth & Acoustics"
+	lobby.title_note = "PRISON ARCHITECT 2D"
+	lobby.play_hint = "Two players · Top-Down 2D · Routine, Guards, Frisking, Inventory & Acoustics"
 	lobby.idle_back_caption = "Esc   Quit"
 	add_child(sfx)
 	$HUD.add_child(lobby)
@@ -83,7 +85,7 @@ func leave_room(message := "") -> void:
 	role = ""
 	room_code = ""
 	for avatar_var in prisoners.values():
-		var av: Node3D = avatar_var
+		var av: Node2D = avatar_var
 		av.hide()
 	prisoner_targets.clear()
 	if local_avatar:
@@ -110,6 +112,13 @@ func _exit_tree() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and not role.is_empty():
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			target_zoom = clampf(target_zoom + 0.08, MIN_ZOOM, MAX_ZOOM)
+			return
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			target_zoom = clampf(target_zoom - 0.08, MIN_ZOOM, MAX_ZOOM)
+			return
 	if not event is InputEventKey or event.echo:
 		return
 	var key: Key = event.physical_keycode if event.physical_keycode else event.keycode
@@ -144,10 +153,10 @@ func apply_view(next: Dictionary) -> void:
 		local_avatar.position = block.world_position(next.position)
 		local_avatar.show()
 		partner_avatar = block.make_character(other_role)
-		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-		camera.size = CAM_SIZE
-		camera.position = local_avatar.position + CAM_OFFSET
-		camera.look_at(local_avatar.position, Vector3.UP)
+		target_zoom = DEFAULT_ZOOM
+		camera.zoom = Vector2(target_zoom, target_zoom)
+		camera.position = local_avatar.position
+		camera.reset_smoothing()
 		if inv_panel:
 			inv_panel.show()
 		lobby.hide()
@@ -160,13 +169,13 @@ func apply_view(next: Dictionary) -> void:
 	block.update_dynamic(next)
 	for id_var in prisoners:
 		var pid: String = str(id_var)
-		var p_existing: Node3D = prisoners[pid]
+		var p_existing: Node2D = prisoners[pid]
 		p_existing.visible = next.prisoners.has(pid)
 	for id_var in next.prisoners:
 		var pid: String = str(id_var)
 		if not prisoners.has(pid):
 			prisoners[pid] = block.make_character("Prisoner")
-		var pnode: Node3D = prisoners[pid]
+		var pnode: Node2D = prisoners[pid]
 		var target := block.world_position(next.prisoners[pid])
 		if not pnode.visible:
 			pnode.position = target
@@ -184,15 +193,16 @@ func _process(delta: float) -> void:
 	var hud: Dictionary = view.get("hud", {})
 	var crouched := bool(hud.get("crouching", false))
 	var heavy := not str(hud.get("bulky", "")).is_empty()
-	block.animate_character(local_avatar, block.world_position(view.position), delta, false, crouched)
-	sfx.update_footsteps(local_avatar.position, delta, crouched, heavy)
-	var cam_target := local_avatar.position + CAM_OFFSET
-	camera.position = camera.position.lerp(cam_target, 1.0 - exp(-10.0 * delta))
+	block.animate_character(local_avatar, block.world_position(view.position), delta, heavy, crouched)
+	sfx.update_footsteps(local_avatar.position / CellBlockMap.TILE, delta, crouched, heavy)
+	camera.position = local_avatar.position
+	var z_val := lerpf(camera.zoom.x, target_zoom, clampf(delta * 10.0, 0.0, 1.0))
+	camera.zoom = Vector2(z_val, z_val)
 	if partner_avatar and partner_avatar.visible and view.has("partner"):
 		block.animate_character(partner_avatar, block.world_position(view.partner), delta)
 	for id_var in prisoners:
 		var pid: String = str(id_var)
-		var pnode: Node3D = prisoners[pid]
+		var pnode: Node2D = prisoners[pid]
 		if pnode.visible and prisoner_targets.has(pid):
 			block.animate_character(pnode, prisoner_targets[pid], delta)
 
@@ -210,7 +220,7 @@ func update_hud() -> void:
 		role.to_upper(), PHASE_NAMES.get(phase, phase.to_upper()), remaining, ACCESS_NAMES.get(access_state, access_state.to_upper())
 	]
 	player_role.modulate = Color("95dcc9") if navigator else Color("fac590")
-	bindings.text = "WASD Move · E Use/Pick/Hide · G Drop/Pass · Q Crouch · C Signals (1-4)"
+	bindings.text = "WASD Move · E Use/Pick/Hide · G Drop/Pass · Q Crouch · C Signals (1-4) · Wheel Zoom · F2 Mute"
 	if navigator:
 		bindings.text += " · M Tattoo · F Patrol Read"
 	var contact_parts := PackedStringArray()

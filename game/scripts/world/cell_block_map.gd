@@ -1,90 +1,48 @@
-extends Node3D
+extends Node2D
 
-const HD2DAssets := preload("res://scripts/world/hd2d_assets.gd")
-const Crouch := preload("res://scripts/world/crouch.gd")
-const PrisonScenery := preload("res://scripts/world/prison_scenery.gd")
+# Pure 2D Prison Architect 1-inspired renderer for the Cell Block prison.
+# Preserves all server mechanics, doors, guards, items, stashes, pass-throughs,
+# distractors, acoustics, patrol read, and routine lighting while matching the
+# crisp top-down vector-ink visual style of Prison Architect 1.
+
+const PAAssets := preload("res://scripts/world/pa_assets.gd")
 const MAP_PATH := "res://maps/cell_block.json"
+const TILE := 48.0
+const INK := Color("181c22")
 
-const CHARACTER_MODELS := {
-	"Navigator": {
-		"model": preload("res://assets/quaternius/man.glb"),
-		"scale": 0.28,
-		"idle": &"HumanArmature|Man_Idle",
-		"walk": &"HumanArmature|Man_Walk",
-		"materials": {
-			"Shirt": Color("4ad6b8"),
-			"Pants": Color("2a3947"),
-		},
-		"ring": Color("64f1d2"),
-		"crouch": true,
-	},
-	"Smuggler": {
-		"model": preload("res://assets/quaternius/casual.glb"),
-		"scale": 0.74,
-		"idle": &"CharacterArmature|Idle",
-		"walk": &"CharacterArmature|Walk",
-		"materials": {
-			"LightBrown": Color("f09348"),
-			"LightBlue": Color("2f3540"),
-		},
-		"ring": Color("ffb662"),
-		"crouch": true,
-	},
-	"Guard": {
-		"model": preload("res://assets/quaternius/man.glb"),
-		"scale": 0.29,
-		"idle": &"HumanArmature|Man_Idle",
-		"walk": &"HumanArmature|Man_Walk",
-		"materials": {
-			"Shirt": Color("1e3554"),
-			"Pants": Color("141f2e"),
-		},
-		"ring": Color("f5c054"),
-		"crouch": false,
-		"cap": true,
-	},
-	"Prisoner": {
-		"model": preload("res://assets/quaternius/man.glb"),
-		"scale": 0.27,
-		"idle": &"HumanArmature|Man_Idle",
-		"walk": &"HumanArmature|Man_Walk",
-		"materials": {
-			"Shirt": Color("738799"),
-			"Pants": Color("465463"),
-		},
-		"crouch": false,
-	},
-}
-
-const SECTOR_TINTS := {
-	"library": Color("d8b898"),
-	"director": Color("d4a49c"),
-	"security": Color("9cbac6"),
-	"maintenance": Color("b5c4aa"),
-	"storage": Color("c2b392"),
-	"perimeter": Color("a8baba"),
-}
-
-var assets := HD2DAssets.new()
+var assets := PAAssets.new()
 var map_version: int
 var layout: Array
 var sectors: Dictionary
 var points: Dictionary
 var door_defs := {}
 var door_nodes := {}
-var panel_mesh: MeshInstance3D
+var panel_sprite: Sprite2D
 var previous_doors: Array = []
 var previous_panel := ""
 
-var sun: DirectionalLight3D
-var world_env: WorldEnvironment
-var dynamic_mesh := ImmediateMesh.new()
-var dynamic_instance: MeshInstance3D
+var map_w := 0
+var map_h := 0
+var floor_sectors := {}
+var world_tint: CanvasModulate
+var floor_layer: Node2D
+var wall_layer: Node2D
+var overlay_layer: Node2D
+var dynamic_state := {}
+
 var guard_nodes := {}
 var item_nodes := {}
 var distractor_nodes := {}
 var anim_time := 0.0
 var target_phase := "free_time"
+
+
+class _DrawLayer extends Node2D:
+	var draw_cb: Callable
+
+	func _draw() -> void:
+		if draw_cb.is_valid():
+			draw_cb.call(self)
 
 
 func build() -> bool:
@@ -99,385 +57,433 @@ func build() -> bool:
 	layout = data.layout
 	sectors = data.sectors
 	points = data.points
-	assets.build_all()
-	_setup_lighting()
+	map_h = layout.size()
+	map_w = 0
+	for line_var in layout:
+		map_w = maxi(map_w, str(line_var).length())
 
-	var floor_sectors := {}
+	assets.build_all()
+
+	floor_sectors.clear()
 	for sector_var in sectors:
 		var sector_name: String = str(sector_var)
 		var tiles_str: String = str(sectors[sector_name].tiles)
 		for i in tiles_str.length():
 			floor_sectors[tiles_str[i]] = sector_name
+
+	door_defs.clear()
+	door_nodes.clear()
 	for mark_var in data.doors:
 		var definition: Dictionary = data.doors[mark_var]
 		door_defs[str(definition.id)] = definition
 		door_nodes[str(definition.id)] = []
 
-	var floor_buckets := {}
-	var wall_positions: Array[Vector3] = []
-	var crate_positions: Array[Vector3] = []
-	var bar_transforms: Array[Transform3D] = []
-	var water_positions: Array[Vector3] = []
+	# Routine mood tinting
+	world_tint = CanvasModulate.new()
+	world_tint.color = Color.WHITE
+	add_child(world_tint)
 
-	for z in layout.size():
-		var line: String = layout[z]
+	# 1. Floor, ocean, island exterior, and wall AO layer (z = 2)
+	floor_layer = _DrawLayer.new()
+	floor_layer.z_index = 2
+	floor_layer.draw_cb = _draw_floors_and_exterior
+	add_child(floor_layer)
+
+	# 2. Stenciled Prison Architect floor sector labels (z = 6)
+	_build_floor_stencils()
+
+	# 3. Furniture, cell details, room props, and exterior trees/watchtowers (z = 10..12)
+	_build_exterior_props()
+	_build_layout_props(data.doors)
+	_build_room_decor()
+
+	# 4. Crisp Prison Architect walls + brick front facades + iron bars (z = 15)
+	wall_layer = _DrawLayer.new()
+	wall_layer.z_index = 15
+	wall_layer.draw_cb = _draw_walls_and_bars
+	add_child(wall_layer)
+
+	# 5. Dynamic tactical overlay (vision cones, acoustic rings, stashes, patrol preview) (z = 18)
+	overlay_layer = _DrawLayer.new()
+	overlay_layer.z_index = 18
+	overlay_layer.draw_cb = _draw_dynamic_overlay
+	add_child(overlay_layer)
+
+	# 6. Points of interest (inspect notes & room signs) (z = 22)
+	_build_points()
+
+	# 7. Warm Prison Architect overhead ceiling light pools (z = 26)
+	_build_ceiling_lights()
+
+	floor_layer.queue_redraw()
+	wall_layer.queue_redraw()
+	return true
+
+
+func _process(delta: float) -> void:
+	anim_time += delta
+	if world_tint:
+		var target_col := Color("ffffff")
+		if target_phase == "meal_time":
+			target_col = Color("ffe6c4")
+		elif target_phase == "lockdown":
+			target_col = Color("8aa7d1")
+		world_tint.color = world_tint.color.lerp(target_col, clampf(delta * 2.5, 0.0, 1.0))
+
+	# Smoothly animate visible guards every frame.
+	for guard_var in guard_nodes.values():
+		var gnode: Node2D = guard_var
+		if gnode.visible and gnode.has_meta("target_pos"):
+			var tpos: Vector2 = gnode.get_meta("target_pos")
+			var tdir: Vector2 = gnode.get_meta("target_dir", Vector2(0.0, 1.0))
+			animate_character(gnode, tpos, delta, false, false, tdir)
+
+	# Subtle gentle float for collectible world items.
+	for item_var in item_nodes.values():
+		var inode: Node2D = item_var
+		if inode.visible and inode.has_meta("base_y"):
+			inode.position.y = float(inode.get_meta("base_y")) + sin(anim_time * 3.6 + inode.position.x * 0.04) * 2.5
+
+
+func _is_wall(x: int, z: int) -> bool:
+	if z < 0 or z >= map_h:
+		return false
+	var line: String = str(layout[z])
+	if x < 0 or x >= line.length():
+		return false
+	return line[x] == "#"
+
+
+func _floor_tex_for(mark: String, sector_name: String) -> Texture2D:
+	if mark == "w":
+		return assets.floors["dock"]
+	if mark == "c":
+		return assets.floors["yard"]
+	if mark in ["y", "h"]:
+		return assets.floors["path"]
+	if sector_name == "coast":
+		return assets.floors["sand"]
+	if sector_name in ["library", "director"]:
+		return assets.floors["wood"]
+	if sector_name == "mess_hall":
+		return assets.floors["canteen"]
+	if sector_name == "security":
+		return assets.floors["security"]
+	if sector_name == "maintenance":
+		return assets.floors["maintenance"]
+	if sector_name == "storage":
+		return assets.floors["storage"]
+	if sector_name == "perimeter":
+		return assets.floors["perimeter"]
+	if sector_name == "corridor":
+		return assets.floors["corridor"]
+	if mark == ".":
+		return assets.floors["cell"]
+	return assets.floors["gallery"]
+
+
+func _draw_floors_and_exterior(canvas: Node2D) -> void:
+	var pad_tiles := 20
+	var water_tex: Texture2D = assets.floors["water"]
+	var grass_tex: Texture2D = assets.floors["yard"]
+	var path_tex: Texture2D = assets.floors["path"]
+
+	# 1. Vast surrounding ocean tiles so the player never sees black void.
+	for tz in range(-pad_tiles, map_h + pad_tiles, 2):
+		for tx in range(-pad_tiles, map_w + pad_tiles, 2):
+			canvas.draw_texture_rect(water_tex, Rect2(float(tx) * TILE, float(tz) * TILE, TILE * 2.0, TILE * 2.0), false)
+
+	# 2. Island grassy landmass outside North, West, and East prison walls.
+	var island_rect := Rect2(-10.0 * TILE, -10.0 * TILE, float(map_w + 20) * TILE, 68.0 * TILE)
+	canvas.draw_rect(island_rect.grow(10.0), Color("4f5959"))  # rocky coastal rim
+	for tz in range(-10, 58, 2):
+		for tx in range(-10, map_w + 10, 2):
+			if tx >= 0 and tx < map_w and tz >= 0 and tz < map_h:
+				continue
+			canvas.draw_texture_rect(grass_tex, Rect2(float(tx) * TILE, float(tz) * TILE, TILE * 2.0, TILE * 2.0), false)
+
+	# 3. Concrete exterior service road / apron hugging the prison walls.
+	for tz in range(-3, 58):
+		for tx in range(-3, map_w + 3):
+			if tx >= 0 and tx < map_w and tz >= 0 and tz < map_h:
+				continue
+			canvas.draw_texture_rect(path_tex, Rect2(float(tx) * TILE, float(tz) * TILE, TILE, TILE), false)
+
+	# Outer perimeter fence line around the apron (Prison Architect dashed steel fence).
+	var fence_rect := Rect2(-3.2 * TILE, -3.2 * TILE, (float(map_w) + 6.4) * TILE, 61.2 * TILE)
+	canvas.draw_rect(fence_rect, Color("3c474d"), false, 4.0)
+	for ix in range(-3, map_w + 4, 2):
+		canvas.draw_circle(Vector2(float(ix) * TILE, -3.2 * TILE), 4.0, INK)
+	for iz in range(-3, 59, 2):
+		canvas.draw_circle(Vector2(-3.2 * TILE, float(iz) * TILE), 4.0, INK)
+		canvas.draw_circle(Vector2((float(map_w) + 3.2) * TILE, float(iz) * TILE), 4.0, INK)
+
+	# 4. Prison interior floor tiles + authentic Prison Architect wall Ambient Occlusion shading.
+	var ao_dark := Color(0.0, 0.0, 0.0, 0.24)
+	var ao_soft := Color(0.0, 0.0, 0.0, 0.13)
+	for z in map_h:
+		var line: String = str(layout[z])
 		for x in line.length():
 			var mark := line[x]
-			if mark == " ":
+			if mark == " " or mark == "~" or mark == "Q":
 				continue
-			var cx := float(x) + 0.5
-			var cz := float(z) + 0.5
-			if mark == "~":
-				water_positions.append(Vector3(cx, -0.18, cz))
-				continue
-			if mark == "Q":
-				water_positions.append(Vector3(cx, -0.18, cz))
-				if (x == 0 or line[x - 1] != "Q") and (z == 0 or layout[z - 1][x] != "Q"):
-					_build_boat(Vector3(float(x) + 2.0, 0.0, float(z) + 1.0))
-				continue
-
-			# Determine floor material for this cell.
+			var rect := Rect2(float(x) * TILE, float(z) * TILE, TILE, TILE)
 			var sector_name: String = floor_sectors.get(mark, "")
-			var floor_key := _floor_key_for(mark, sector_name)
-			if not floor_buckets.has(floor_key):
-				floor_buckets[floor_key] = []
-			floor_buckets[floor_key].append(Vector3(cx, 0.0, cz))
+			canvas.draw_texture_rect(_floor_tex_for(mark, sector_name), rect, false)
 
+			if mark != "#":
+				# Soft dark AO strip hugging adjacent walls (iconic PA 1 room depth!)
+				if _is_wall(x, z - 1):
+					canvas.draw_rect(Rect2(rect.position.x, rect.position.y, TILE, 12.0), ao_dark)
+					canvas.draw_rect(Rect2(rect.position.x, rect.position.y + 12.0, TILE, 8.0), ao_soft)
+				if _is_wall(x - 1, z):
+					canvas.draw_rect(Rect2(rect.position.x, rect.position.y, 10.0, TILE), ao_dark)
+					canvas.draw_rect(Rect2(rect.position.x + 10.0, rect.position.y, 7.0, TILE), ao_soft)
+				if _is_wall(x + 1, z):
+					canvas.draw_rect(Rect2(rect.end.x - 7.0, rect.position.y, 7.0, TILE), ao_soft)
+				if _is_wall(x, z + 1):
+					canvas.draw_rect(Rect2(rect.position.x, rect.end.y - 7.0, TILE, 7.0), ao_soft)
+
+			if mark == "+":
+				# Contact/signal regroup floor tile marker
+				canvas.draw_rect(rect.grow(-6.0), Color(0.28, 0.78, 0.66, 0.28))
+				canvas.draw_rect(rect.grow(-6.0), Color("2b8a74"), false, 2.5)
+
+	# Courtyard chalk court lines
+	var court := Rect2(13.5 * TILE, 20.5 * TILE, 10.0 * TILE, 7.0 * TILE)
+	canvas.draw_rect(court, Color(0.95, 0.96, 0.90, 0.42), false, 3.0)
+
+
+func _draw_walls_and_bars(canvas: Node2D) -> void:
+	var top_tex: Texture2D = assets.walls["top"]
+	var front_tex: Texture2D = assets.walls["front"]
+
+	for z in map_h:
+		var line: String = str(layout[z])
+		for x in line.length():
+			var mark := line[x]
+			var rect := Rect2(float(x) * TILE, float(z) * TILE, TILE, TILE)
+			if mark == "#":
+				var south_open := not _is_wall(x, z + 1)
+				canvas.draw_texture_rect(front_tex if south_open else top_tex, rect, false)
+				# Continuous bold ink outline only on exposed wall borders (seamless PA masonry!)
+				if not _is_wall(x, z - 1):
+					canvas.draw_line(rect.position, Vector2(rect.end.x, rect.position.y), INK, 3.0)
+				if not _is_wall(x, z + 1):
+					canvas.draw_line(Vector2(rect.position.x, rect.end.y), rect.end, INK, 3.0)
+				if not _is_wall(x - 1, z):
+					canvas.draw_line(rect.position, Vector2(rect.position.x, rect.end.y), INK, 3.0)
+				if not _is_wall(x + 1, z):
+					canvas.draw_line(Vector2(rect.end.x, rect.position.y), rect.end, INK, 3.0)
+			elif mark == "|":
+				# Vertical prison bars partition
+				canvas.draw_rect(Rect2(rect.position.x + TILE * 0.36, rect.position.y, TILE * 0.28, TILE), Color(0, 0, 0, 0.16))
+				canvas.draw_line(Vector2(rect.position.x + TILE * 0.5, rect.position.y), Vector2(rect.position.x + TILE * 0.5, rect.end.y), Color("36424a"), 5.0)
+				for i in 4:
+					var by := rect.position.y + (float(i) + 0.5) * (TILE / 4.0)
+					canvas.draw_circle(Vector2(rect.position.x + TILE * 0.5, by), 5.0, Color("7e919c"))
+					canvas.draw_arc(Vector2(rect.position.x + TILE * 0.5, by), 5.0, 0.0, TAU, 12, INK, 2.0)
+			elif mark == "=":
+				# Horizontal prison bars front
+				canvas.draw_rect(Rect2(rect.position.x, rect.position.y + TILE * 0.38, TILE, TILE * 0.28), Color(0, 0, 0, 0.16))
+				canvas.draw_line(Vector2(rect.position.x, rect.position.y + TILE * 0.5), Vector2(rect.end.x, rect.position.y + TILE * 0.5), Color("36424a"), 5.0)
+				for i in 4:
+					var bx := rect.position.x + (float(i) + 0.5) * (TILE / 4.0)
+					canvas.draw_circle(Vector2(bx, rect.position.y + TILE * 0.5), 5.0, Color("7e919c"))
+					canvas.draw_arc(Vector2(bx, rect.position.y + TILE * 0.5), 5.0, 0.0, TAU, 12, INK, 2.0)
+
+
+func _add_sprite(tex: Texture2D, pos: Vector2, target_size: Vector2, z_idx: int, rot := 0.0) -> Sprite2D:
+	var sp := Sprite2D.new()
+	sp.texture = tex
+	sp.position = pos
+	sp.rotation = rot
+	sp.z_index = z_idx
+	sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if tex and tex.get_width() > 0 and tex.get_height() > 0:
+		sp.scale = Vector2(target_size.x / float(tex.get_width()), target_size.y / float(tex.get_height()))
+	add_child(sp)
+	return sp
+
+
+func _build_floor_stencils() -> void:
+	# Authentic Prison Architect 1 big faded uppercase floor room labels!
+	var stencils := [
+		{"text": "CELL", "pos": Vector2(3.5, 4.9), "size": 30},
+		{"text": "CELL", "pos": Vector2(9.5, 4.9), "size": 30},
+		{"text": "CELL", "pos": Vector2(15.5, 4.9), "size": 30},
+		{"text": "CELL", "pos": Vector2(21.5, 4.9), "size": 30},
+		{"text": "CELL", "pos": Vector2(27.5, 4.9), "size": 30},
+		{"text": "CELL", "pos": Vector2(33.5, 4.9), "size": 30},
+		{"text": "WEST WING", "pos": Vector2(9.5, 10.5), "size": 36},
+		{"text": "EAST WING", "pos": Vector2(27.5, 10.5), "size": 36},
+		{"text": "COURTYARD", "pos": Vector2(18.5, 24.5), "size": 52},
+		{"text": "LIBRARY", "pos": Vector2(5.5, 34.5), "size": 34},
+		{"text": "CANTEEN", "pos": Vector2(18.5, 34.5), "size": 46},
+		{"text": "SECURITY", "pos": Vector2(31.5, 34.5), "size": 34},
+		{"text": "DIRECTOR", "pos": Vector2(5.5, 46.5), "size": 32},
+		{"text": "UTILITIES", "pos": Vector2(18.5, 46.5), "size": 38},
+		{"text": "STORAGE", "pos": Vector2(31.5, 46.5), "size": 36},
+		{"text": "PERIMETER", "pos": Vector2(18.5, 52.5), "size": 40},
+		{"text": "DOCK", "pos": Vector2(23.0, 64.5), "size": 32},
+	]
+	for st in stencils:
+		var lbl := Label.new()
+		lbl.text = st["text"]
+		lbl.add_theme_font_size_override("font_size", int(st["size"]))
+		lbl.modulate = Color(0.14, 0.16, 0.18, 0.34)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var center: Vector2 = st["pos"] * TILE
+		lbl.size = Vector2(360.0, 70.0)
+		lbl.position = center - lbl.size * 0.5
+		lbl.z_index = 6
+		add_child(lbl)
+
+
+func _build_exterior_props() -> void:
+	# Corner Watchtowers outside the prison perimeter
+	for t in [
+		Vector2(-5.2, -5.2), Vector2(float(map_w) + 5.2, -5.2),
+		Vector2(-5.2, 29.0), Vector2(float(map_w) + 5.2, 29.0),
+		Vector2(-5.2, 56.0), Vector2(float(map_w) + 5.2, 56.0),
+	]:
+		_add_sprite(assets.props["watchtower"], t * TILE, Vector2(TILE * 2.5, TILE * 2.5), 14)
+
+	# Coastal pine trees on the surrounding grassy island cliffs
+	for t in [
+		Vector2(-7.5, -7.2), Vector2(-1.5, -7.8), Vector2(6.5, -7.2), Vector2(15.5, -7.8),
+		Vector2(24.5, -7.2), Vector2(33.5, -7.8), Vector2(42.5, -7.2),
+		Vector2(-7.2, 4.0), Vector2(-7.8, 14.0), Vector2(-6.8, 22.0), Vector2(-7.6, 38.0), Vector2(-7.2, 48.0),
+		Vector2(float(map_w) + 7.2, 4.0), Vector2(float(map_w) + 7.8, 14.0),
+		Vector2(float(map_w) + 6.8, 22.0), Vector2(float(map_w) + 7.6, 38.0), Vector2(float(map_w) + 7.2, 48.0),
+	]:
+		_add_sprite(assets.props["pine_tree"], t * TILE, Vector2(TILE * 2.1, TILE * 2.1), 13)
+
+
+func _build_layout_props(doors_data: Dictionary) -> void:
+	for z in map_h:
+		var line: String = str(layout[z])
+		for x in line.length():
+			var mark := line[x]
+			var center := Vector2(float(x) + 0.5, float(z) + 0.5) * TILE
 			match mark:
-				"#":
-					wall_positions.append(Vector3(cx, 0.68, cz))
 				"X":
-					crate_positions.append(Vector3(cx, 0.52, cz))
-				"|":
-					for oz in [-0.30, 0.0, 0.30]:
-						bar_transforms.append(Transform3D(Basis.IDENTITY, Vector3(cx, 0.65, cz + oz)))
-				"=":
-					for ox in [-0.30, 0.0, 0.30]:
-						bar_transforms.append(Transform3D(Basis.IDENTITY, Vector3(cx + ox, 0.65, cz)))
+					_add_sprite(assets.props["crate"], center, Vector2(TILE * 0.96, TILE * 0.96), 12)
 				"P":
-					panel_mesh = _make_box(Vector3(0.75, 1.05, 0.45), Vector3(cx, 0.53, cz), assets.materials["panel_idle"])
-					add_child(panel_mesh)
-				"+":
-					var mat := StandardMaterial3D.new()
-					mat.albedo_color = Color("7ad9c0")
-					mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-					var tile_mark := _make_box(Vector3(0.55, 0.03, 0.55), Vector3(cx, 0.02, cz), mat)
-					add_child(tile_mark)
+					panel_sprite = _add_sprite(assets.props["panel_idle"], center, Vector2(TILE * 0.92, TILE * 0.92), 14)
+				"Q":
+					if (x == 0 or line[x - 1] != "Q") and (z == 0 or str(layout[z - 1])[x] != "Q"):
+						_add_sprite(assets.props["boat"], Vector2(float(x) + 2.0, float(z) + 1.0) * TILE, Vector2(TILE * 4.0, TILE * 2.0), 12)
 				"T", "K", "L", "F", "U", "O":
 					if x == 0 or line[x - 1] != mark:
 						var end := x + 1
 						while end < line.length() and line[end] == mark:
 							end += 1
-						_build_furniture(x, z, end - x, mark)
+						_build_furniture_run(x, z, end - x, mark)
 
-			if data.doors.has(mark):
-				var def: Dictionary = data.doors[mark]
+			if doors_data.has(mark):
+				var def: Dictionary = doors_data[mark]
 				var door_id := str(def.id)
 				var access := str(def.access)
 				if access != "passage":
-					var mat_key := "door_restricted" if access == "restricted" else "door_closed"
-					var is_vertical: bool = (z > 0 and layout[z - 1][x] == mark) or (z + 1 < layout.size() and layout[z + 1][x] == mark)
-					var sz := Vector3(0.26, 1.25, 0.96) if is_vertical else Vector3(0.96, 1.25, 0.26)
-					var door_node := _make_box(sz, Vector3(cx, 0.63, cz), assets.materials[mat_key])
-					add_child(door_node)
-					door_nodes[door_id].append(door_node)
-
-	# Build batched MultiMeshes for floors, water, walls, crates, and iron bars.
-	for key_var in floor_buckets:
-		var key: String = str(key_var)
-		var positions: Array = floor_buckets[key]
-		var mat := _floor_material_for(key)
-		var plane := PlaneMesh.new()
-		plane.size = Vector2(1.0, 1.0)
-		_add_multimesh_positions(plane, mat, positions, false)
-
-	if not water_positions.is_empty():
-		var water_plane := PlaneMesh.new()
-		water_plane.size = Vector2(1.0, 1.0)
-		_add_multimesh_positions(water_plane, assets.materials["floor_water"], water_positions, false)
-
-	if not wall_positions.is_empty():
-		var wall_box := BoxMesh.new()
-		wall_box.size = Vector3(1.0, 1.36, 1.0)
-		_add_multimesh_positions(wall_box, assets.materials["wall_side"], wall_positions, true)
-
-	if not crate_positions.is_empty():
-		var crate_box := BoxMesh.new()
-		crate_box.size = Vector3(0.92, 1.04, 0.92)
-		_add_multimesh_positions(crate_box, assets.materials["crate"], crate_positions, true)
-
-	if not bar_transforms.is_empty():
-		var bar_mesh := CylinderMesh.new()
-		bar_mesh.top_radius = 0.055
-		bar_mesh.bottom_radius = 0.055
-		bar_mesh.height = 1.30
-		bar_mesh.radial_segments = 6
-		var bar_mat := StandardMaterial3D.new()
-		bar_mat.albedo_color = Color("7b8f99")
-		bar_mat.metallic = 0.65
-		bar_mat.roughness = 0.4
-		_add_multimesh_transforms(bar_mesh, bar_mat, bar_transforms, true)
-
-	_build_points()
-	PrisonScenery.build_all(self, layout, assets)
-
-	# Dynamic 3D ground overlay mesh (guard cones, acoustic rings, masks, patrol preview).
-	dynamic_instance = MeshInstance3D.new()
-	dynamic_instance.mesh = dynamic_mesh
-	var dyn_mat := StandardMaterial3D.new()
-	dyn_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dyn_mat.vertex_color_use_as_albedo = true
-	dyn_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	dyn_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	dynamic_instance.material_override = dyn_mat
-	add_child(dynamic_instance)
-	return true
+					var is_vertical: bool = (z > 0 and str(layout[z - 1])[x] == mark) or (z + 1 < map_h and str(layout[z + 1])[x] == mark)
+					var dnode := _make_door_node(center, is_vertical, access)
+					add_child(dnode)
+					door_nodes[door_id].append(dnode)
 
 
-func _setup_lighting() -> void:
-	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52.0, -32.0, 0.0)
-	sun.light_color = Color("fff6e3")
-	sun.light_energy = 1.15
-	sun.shadow_enabled = true
-	sun.shadow_bias = 0.04
-	sun.directional_shadow_max_distance = 55.0
-	add_child(sun)
-
-	world_env = WorldEnvironment.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("1f3547")
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("89a5ba")
-	env.ambient_light_energy = 0.62
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.glow_enabled = true
-	env.glow_intensity = 0.35
-	env.glow_bloom = 0.18
-	env.glow_hdr_threshold = 1.15
-	world_env.environment = env
-	add_child(world_env)
-
-
-func _process(delta: float) -> void:
-	anim_time += delta
-	if sun and world_env and world_env.environment:
-		var env := world_env.environment
-		var target_sun := Color("fff6e3")
-		var target_energy := 1.15
-		var target_amb := Color("89a5ba")
-		var target_amb_e := 0.62
-		var target_fog := Color("243b4d")
-		if target_phase == "meal_time":
-			target_sun = Color("ffd599")
-			target_energy = 0.98
-			target_amb = Color("b59b84")
-			target_amb_e = 0.54
-			target_fog = Color("3c3330")
-		elif target_phase == "lockdown":
-			target_sun = Color("7da6e8")
-			target_energy = 0.56
-			target_amb = Color("3a5275")
-			target_amb_e = 0.40
-			target_fog = Color("0f1b2b")
-		var w := clampf(delta * 2.5, 0.0, 1.0)
-		sun.light_color = sun.light_color.lerp(target_sun, w)
-		sun.light_energy = lerpf(sun.light_energy, target_energy, w)
-		env.ambient_light_color = env.ambient_light_color.lerp(target_amb, w)
-		env.ambient_light_energy = lerpf(env.ambient_light_energy, target_amb_e, w)
-		env.background_color = env.background_color.lerp(target_fog, w)
-
-	# Smoothly animate visible 3D guards every frame.
-	for guard_var in guard_nodes.values():
-		var gnode: Node3D = guard_var
-		if gnode.visible and gnode.has_meta("target_pos"):
-			var target_pos: Vector3 = gnode.get_meta("target_pos")
-			var facing_dir: Vector2 = gnode.get_meta("target_dir", Vector2(0.0, 1.0))
-			animate_character(gnode, target_pos, delta, false, false, facing_dir)
-
-	# Gentle bob for world items.
-	for item_node_var in item_nodes.values():
-		var item_node: Node3D = item_node_var
-		if item_node.visible:
-			item_node.position.y = 0.46 + 0.06 * sin(anim_time * 3.5 + item_node.position.x)
-
-
-func _floor_key_for(mark: String, sector_name: String) -> String:
-	if mark == "w":
-		return "floor_wood"
-	if mark in ["c"]:
-		return "floor_yard"
-	if mark in ["y", "h"]:
-		return "floor_path"
-	if sector_name == "coast":
-		return "floor_sand"
-	if sector_name in ["library", "director"]:
-		return "floor_wood"
-	if sector_name in SECTOR_TINTS:
-		return "tint:" + sector_name
-	if mark == ".":
-		return "floor_cell"
-	return "floor_gallery"
-
-
-func _floor_material_for(key: String) -> StandardMaterial3D:
-	if key.begins_with("tint:"):
-		var sector_name := key.substr(5)
-		return assets.tinted_material("floor_gallery", SECTOR_TINTS[sector_name])
-	return assets.materials[key]
-
-
-func _add_multimesh_positions(mesh: Mesh, mat: Material, positions: Array, cast_shadow: bool) -> void:
-	var transforms: Array[Transform3D] = []
-	for pos_var in positions:
-		var pos: Vector3 = pos_var
-		transforms.append(Transform3D(Basis.IDENTITY, pos))
-	_add_multimesh_transforms(mesh, mat, transforms, cast_shadow)
-
-
-func _add_multimesh_transforms(mesh: Mesh, mat: Material, transforms: Array[Transform3D], cast_shadow: bool) -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = transforms.size()
-	for i in transforms.size():
-		mm.set_instance_transform(i, transforms[i])
-	var inst := MultiMeshInstance3D.new()
-	inst.multimesh = mm
-	inst.material_override = mat
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(inst)
-
-
-func _make_box(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
-	var box := BoxMesh.new()
-	box.size = size
-	var mesh := MeshInstance3D.new()
-	mesh.mesh = box
-	mesh.position = pos
-	mesh.material_override = mat
-	return mesh
-
-
-func _build_furniture(x: int, z: int, width: int, mark: String) -> void:
-	var cx := float(x) + float(width) * 0.5
-	var cz := float(z) + 0.5
-	var w := float(width) - 0.12
-	var metal_dark := StandardMaterial3D.new()
-	metal_dark.albedo_color = Color("2b343b")
-	metal_dark.metallic = 0.55
-	metal_dark.roughness = 0.45
-
+func _build_furniture_run(x: int, z: int, width: int, mark: String) -> void:
+	var pos := Vector2(float(x) + float(width) * 0.5, float(z) + 0.5) * TILE
+	var w := float(width) * TILE
 	match mark:
 		"O":
-			# Prison bunk/cot: steel frame, headboard, mattress, folded blanket, and pillow.
-			var frame_mat := metal_dark
-			var pillow_mat := StandardMaterial3D.new()
-			pillow_mat.albedo_color = Color("e8e0c8")
-			pillow_mat.roughness = 0.92
-			var blanket_mat := StandardMaterial3D.new()
-			blanket_mat.albedo_color = Color("4c6157")
-			blanket_mat.roughness = 0.95
-			add_child(_make_box(Vector3(w, 0.12, 0.78), Vector3(cx, 0.24, cz), frame_mat))
-			for lx in [-w * 0.46, w * 0.46]:
-				for lz in [-0.34, 0.34]:
-					add_child(_make_box(Vector3(0.08, 0.26, 0.08), Vector3(cx + lx, 0.13, cz + lz), frame_mat))
-			# Headboard & footboard
-			add_child(_make_box(Vector3(0.08, 0.62, 0.80), Vector3(cx - w * 0.48, 0.31, cz), frame_mat))
-			add_child(_make_box(Vector3(0.08, 0.46, 0.80), Vector3(cx + w * 0.48, 0.23, cz), frame_mat))
-			# Mattress, pillow, and folded blanket
-			add_child(_make_box(Vector3(w - 0.12, 0.16, 0.72), Vector3(cx, 0.38, cz), assets.materials["bed"]))
-			add_child(_make_box(Vector3(0.42, 0.11, 0.54), Vector3(cx - w * 0.34, 0.50, cz), pillow_mat))
-			add_child(_make_box(Vector3(w * 0.56, 0.07, 0.74), Vector3(cx + w * 0.15, 0.48, cz), blanket_mat))
+			_add_sprite(assets.props["bed"], pos, Vector2(w * 0.96, TILE * 0.92), 11)
 		"T":
-			# Mess hall / reading table with legs, benches, and steel trays.
-			var tray_mat := StandardMaterial3D.new()
-			tray_mat.albedo_color = Color("b8c6cc")
-			tray_mat.metallic = 0.65
-			tray_mat.roughness = 0.35
-			add_child(_make_box(Vector3(w, 0.10, 0.76), Vector3(cx, 0.60, cz), assets.materials["table"]))
-			for lx in [-w * 0.42, w * 0.42]:
-				for lz in [-0.30, 0.30]:
-					add_child(_make_box(Vector3(0.09, 0.56, 0.09), Vector3(cx + lx, 0.28, cz + lz), metal_dark))
-			# Metal food trays resting on the table
-			var tray_count := maxi(1, width - 1)
-			for i in tray_count:
-				var tx := cx - w * 0.34 + float(i) * (w * 0.68 / maxf(1.0, float(tray_count - 1)))
-				add_child(_make_box(Vector3(0.36, 0.03, 0.26), Vector3(tx, 0.665, cz - 0.12), tray_mat))
-		"L":
-			# Office / Security desk with drawers, paper stack, and glowing monitor/lamp.
-			var desk_mat: StandardMaterial3D = assets.materials["table"]
-			var paper_mat := StandardMaterial3D.new()
-			paper_mat.albedo_color = Color("ede3c8")
-			var screen_mat := StandardMaterial3D.new()
-			screen_mat.albedo_color = Color("7be3c8")
-			screen_mat.emission_enabled = true
-			screen_mat.emission = Color("4dc7a8")
-			screen_mat.emission_energy_multiplier = 1.6
-			add_child(_make_box(Vector3(w, 0.10, 0.80), Vector3(cx, 0.68, cz), desk_mat))
-			add_child(_make_box(Vector3(w * 0.28, 0.64, 0.72), Vector3(cx - w * 0.34, 0.32, cz), desk_mat))
-			add_child(_make_box(Vector3(w * 0.28, 0.64, 0.72), Vector3(cx + w * 0.34, 0.32, cz), desk_mat))
-			add_child(_make_box(Vector3(0.34, 0.04, 0.26), Vector3(cx - 0.32, 0.75, cz + 0.08), paper_mat))
-			add_child(_make_box(Vector3(0.46, 0.34, 0.08), Vector3(cx + 0.26, 0.90, cz - 0.14), metal_dark))
-			add_child(_make_box(Vector3(0.38, 0.24, 0.09), Vector3(cx + 0.26, 0.91, cz - 0.13), screen_mat))
+			_add_sprite(assets.props["canteen_table"], pos, Vector2(w * 0.98, TILE * 1.12), 11)
 		"K":
-			# Mess hall serving counter with overhanging stainless top and food warming pans.
-			var top_mat := StandardMaterial3D.new()
-			top_mat.albedo_color = Color("b2c2c7")
-			top_mat.metallic = 0.55
-			top_mat.roughness = 0.32
-			var pan_mat := StandardMaterial3D.new()
-			pan_mat.albedo_color = Color("d99a4e")
-			pan_mat.roughness = 0.65
-			add_child(_make_box(Vector3(w, 0.78, 0.76), Vector3(cx, 0.39, cz), assets.materials["counter"]))
-			add_child(_make_box(Vector3(w + 0.08, 0.08, 0.86), Vector3(cx, 0.82, cz), top_mat))
-			for i in maxi(2, width - 2):
-				var px := cx - w * 0.36 + float(i) * (w * 0.72 / maxf(1.0, float(maxi(2, width - 2) - 1)))
-				add_child(_make_box(Vector3(0.44, 0.06, 0.42), Vector3(px, 0.88, cz), pan_mat))
+			_add_sprite(assets.props["canteen_counter"], pos, Vector2(w * 0.98, TILE * 0.96), 11)
+		"L":
+			_add_sprite(assets.props["office_desk"], pos, Vector2(w * 0.96, TILE * 0.98), 11)
 		"F":
-			# Tall wooden bookshelf with side frames, top cornice, and colorful book rows.
-			var wood_mat: StandardMaterial3D = assets.materials["table"]
-			add_child(_make_box(Vector3(w, 1.38, 0.72), Vector3(cx, 0.69, cz), assets.materials["bookshelf"]))
-			add_child(_make_box(Vector3(w + 0.08, 0.09, 0.80), Vector3(cx, 1.41, cz), wood_mat))
-			add_child(_make_box(Vector3(0.08, 1.38, 0.78), Vector3(cx - w * 0.48, 0.69, cz), wood_mat))
-			add_child(_make_box(Vector3(0.08, 1.38, 0.78), Vector3(cx + w * 0.48, 0.69, cz), wood_mat))
+			_add_sprite(assets.props["bookshelf"], pos, Vector2(w * 0.96, TILE * 0.88), 11)
 		"U":
-			# Steel storage lockers with top lip and chrome handles.
-			var handle_mat := StandardMaterial3D.new()
-			handle_mat.albedo_color = Color("d0dde0")
-			handle_mat.metallic = 0.8
-			handle_mat.roughness = 0.25
-			add_child(_make_box(Vector3(w, 1.40, 0.76), Vector3(cx, 0.70, cz), assets.materials["locker"]))
-			add_child(_make_box(Vector3(w + 0.06, 0.07, 0.80), Vector3(cx, 1.42, cz), metal_dark))
-			for i in width:
-				var hx := float(x) + float(i) + 0.72
-				add_child(_make_box(Vector3(0.04, 0.16, 0.06), Vector3(hx, 0.76, cz + 0.40), handle_mat))
-		_:
-			add_child(_make_box(Vector3(w, 0.62, 0.80), Vector3(cx, 0.31, cz), assets.materials["table"]))
+			_add_sprite(assets.props["locker"], pos, Vector2(w * 0.96, TILE * 0.90), 11)
 
 
-func _build_boat(center: Vector3) -> void:
-	var wood_mat: StandardMaterial3D = assets.materials["table"]
-	var dark_mat := StandardMaterial3D.new()
-	dark_mat.albedo_color = Color("473429")
-	dark_mat.roughness = 0.88
-	var trim_mat := StandardMaterial3D.new()
-	trim_mat.albedo_color = Color("c9b38c")
-	trim_mat.roughness = 0.82
-	# Hull bottom + raised gunwales (left/right/stern/bow)
-	add_child(_make_box(Vector3(3.6, 0.36, 1.72), center + Vector3(0.0, 0.06, 0.0), dark_mat))
-	add_child(_make_box(Vector3(3.3, 0.24, 0.14), center + Vector3(0.0, 0.36, -0.78), wood_mat))
-	add_child(_make_box(Vector3(3.3, 0.24, 0.14), center + Vector3(0.0, 0.36, 0.78), wood_mat))
-	add_child(_make_box(Vector3(0.18, 0.26, 1.66), center + Vector3(-1.68, 0.36, 0.0), wood_mat))
-	add_child(_make_box(Vector3(0.45, 0.30, 1.15), center + Vector3(1.75, 0.36, 0.0), dark_mat))
-	# Inner deck + benches + wooden oar
-	add_child(_make_box(Vector3(3.1, 0.14, 1.38), center + Vector3(0.0, 0.24, 0.0), wood_mat))
-	add_child(_make_box(Vector3(0.32, 0.26, 1.48), center + Vector3(-0.7, 0.36, 0.0), trim_mat))
-	add_child(_make_box(Vector3(0.32, 0.26, 1.48), center + Vector3(0.7, 0.36, 0.0), trim_mat))
-	var oar := _make_box(Vector3(2.1, 0.06, 0.12), center + Vector3(-0.1, 0.44, 0.42), trim_mat)
-	oar.rotation_degrees = Vector3(0.0, 11.0, 0.0)
-	add_child(oar)
+func _make_door_node(center: Vector2, is_vertical: bool, access: String) -> Node2D:
+	var root := Node2D.new()
+	root.position = center
+	root.z_index = 16
+	var sz := Vector2(14.0, TILE * 0.98) if is_vertical else Vector2(TILE * 0.98, 14.0)
+	var col := Color("c7973c") if access == "manual" else (Color("b8443b") if access == "restricted" else Color("5c6b73"))
+
+	var leaf := ColorRect.new()
+	leaf.size = sz
+	leaf.position = -sz * 0.5
+	leaf.color = col
+	root.add_child(leaf)
+
+	# Crisp dark ink border around the door leaf
+	var border := _DrawLayer.new()
+	border.draw_cb = func(c: Node2D) -> void:
+		var r := Rect2(-sz * 0.5, sz)
+		c.draw_rect(r, INK, false, 2.5)
+		if access == "tutorial":
+			# Jail door bars
+			if is_vertical:
+				for i in 4:
+					var y := r.position.y + (float(i) + 0.5) * (r.size.y / 4.0)
+					c.draw_line(Vector2(r.position.x, y), Vector2(r.end.x, y), INK, 2.0)
+			else:
+				for i in 4:
+					var x := r.position.x + (float(i) + 0.5) * (r.size.x / 4.0)
+					c.draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), INK, 2.0)
+		elif access == "restricted":
+			c.draw_circle(Vector2.ZERO, 4.0, Color("ff5c52"))
+	root.add_child(border)
+	return root
+
+
+func _build_room_decor() -> void:
+	# 1. All 6 cells: Persian red rug, toilet+sink, desk+blue chair, shower drain grate!
+	for idx in 6:
+		var cx := 1 + idx * 6
+		var mid_x := float(cx) + 2.5
+		_add_sprite(assets.props["rug_red"], Vector2(mid_x, 3.65) * TILE, Vector2(TILE * 1.85, TILE * 1.32), 8)
+		_add_sprite(assets.props["toilet_sink"], Vector2(float(cx) + 4.45, 1.48) * TILE, Vector2(TILE * 0.88, TILE * 0.88), 10)
+		_add_sprite(assets.props["desk_chair"], Vector2(float(cx) + 0.72, 1.56) * TILE, Vector2(TILE * 1.15, TILE * 0.94), 10)
+		_add_sprite(assets.props["drain_grate"], Vector2(float(cx) + 4.48, 5.42) * TILE, Vector2(TILE * 0.76, TILE * 0.76), 8)
+
+	# 2. Corridor & threshold floor grates (classic Prison Architect hallway look!)
+	for gp in [
+		Vector2(3.5, 6.5), Vector2(33.5, 6.5), Vector2(15.5, 14.5), Vector2(20.5, 14.5),
+		Vector2(17.5, 17.5), Vector2(5.5, 15.5), Vector2(31.5, 15.5),
+	]:
+		_add_sprite(assets.props["drain_grate"], gp * TILE, Vector2(TILE * 0.76, TILE * 0.76), 8)
+
+	# 3. Recreation & Common Room props (Pool table, Ping-Pong, Foosball, Vending, Water Cooler, Plants!)
+	_add_sprite(assets.props["pool_table"], Vector2(2.4, 24.0) * TILE, Vector2(TILE * 1.65, TILE * 2.55), 11)
+	_add_sprite(assets.props["ping_pong"], Vector2(34.4, 24.0) * TILE, Vector2(TILE * 1.65, TILE * 2.55), 11)
+	_add_sprite(assets.props["foosball"], Vector2(18.5, 32.5) * TILE, Vector2(TILE * 1.35, TILE * 2.1), 11)
+	_add_sprite(assets.props["water_cooler"], Vector2(25.4, 34.5) * TILE, Vector2(TILE * 0.78, TILE * 0.78), 11)
+	_add_sprite(assets.props["vending"], Vector2(11.5, 36.5) * TILE, Vector2(TILE * 0.86, TILE * 1.05), 11)
+
+	# Canteen rugs near serving counter & Director's Office ornate rug
+	for rx in [16.0, 18.5, 21.0]:
+		_add_sprite(assets.props["rug_red"], Vector2(rx, 37.3) * TILE, Vector2(TILE * 1.35, TILE * 0.96), 8)
+	_add_sprite(assets.props["rug_red"], Vector2(5.5, 45.5) * TILE, Vector2(TILE * 3.8, TILE * 2.4), 8)
+
+	# Iconic Prison Architect Power Station in Maintenance / Utilities!
+	_add_sprite(assets.props["power_gen"], Vector2(19.5, 47.5) * TILE, Vector2(TILE * 2.4, TILE * 2.4), 10)
+
+	# Potted plants across Courtyard, Canteen, Library, Director, and Security
+	for pp in [
+		Vector2(1.5, 18.6), Vector2(35.5, 18.6), Vector2(1.5, 28.4), Vector2(35.5, 28.4),
+		Vector2(11.5, 30.6), Vector2(25.4, 30.6), Vector2(1.6, 30.6), Vector2(9.4, 42.6),
+		Vector2(35.4, 30.6), Vector2(35.4, 37.4),
+	]:
+		_add_sprite(assets.props["plant"], pp * TILE, Vector2(TILE * 0.84, TILE * 0.84), 11)
 
 
 func _build_points() -> void:
@@ -485,25 +491,47 @@ func _build_points() -> void:
 		var point: Dictionary = point_var
 		var at := world_position(point.at)
 		match str(point.kind):
-			"sign":
-				var lbl := Label3D.new()
-				lbl.text = str(point.label)
-				lbl.font_size = 38
-				lbl.pixel_size = 0.0085
-				lbl.modulate = Color("f5e3bb")
-				lbl.outline_modulate = Color("121d24")
-				lbl.outline_size = 10
-				lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-				lbl.position = at + Vector3(0.0, 1.45, 0.0)
-				add_child(lbl)
 			"inspect":
-				var sp := Sprite3D.new()
-				sp.texture = assets.item_textures["note"]
-				sp.pixel_size = 0.042
-				sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-				sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-				sp.position = at + Vector3(0.0, 0.55, 0.0)
-				add_child(sp)
+				_add_sprite(assets.items["note"], at, Vector2(34.0, 34.0), 19)
+				var lbl := Label.new()
+				lbl.text = str(point.label)
+				lbl.add_theme_font_size_override("font_size", 12)
+				lbl.modulate = Color("f5e9c6")
+				lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				lbl.size = Vector2(140.0, 20.0)
+				lbl.position = at + Vector2(-70.0, 18.0)
+				lbl.z_index = 22
+				add_child(lbl)
+
+
+func _build_ceiling_lights() -> void:
+	# Authentic Prison Architect 1 overhead ceiling bulbs with soft additive warm pools!
+	var light_mat := CanvasItemMaterial.new()
+	light_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	var spots := [
+		Vector2(3.5, 3.5), Vector2(9.5, 3.5), Vector2(15.5, 3.5),
+		Vector2(21.5, 3.5), Vector2(27.5, 3.5), Vector2(33.5, 3.5),
+		Vector2(6.5, 10.5), Vector2(13.5, 10.5), Vector2(23.5, 10.5), Vector2(30.5, 10.5),
+		Vector2(10.5, 15.5), Vector2(18.5, 15.5), Vector2(26.5, 15.5),
+		Vector2(5.5, 34.5), Vector2(15.5, 33.5), Vector2(21.5, 33.5), Vector2(31.5, 34.5),
+		Vector2(5.5, 45.5), Vector2(18.5, 45.5), Vector2(31.5, 45.5),
+		Vector2(10.5, 52.5), Vector2(26.5, 52.5), Vector2(23.0, 66.5),
+	]
+	for p in spots:
+		var glow := Sprite2D.new()
+		glow.texture = assets.light_glow
+		glow.material = light_mat
+		glow.position = p * TILE
+		glow.scale = Vector2(2.6, 2.6)
+		glow.z_index = 25
+		add_child(glow)
+		# Tiny Prison Architect ceiling bulb dot
+		var bulb := ColorRect.new()
+		bulb.size = Vector2(6.0, 6.0)
+		bulb.position = p * TILE - Vector2(3.0, 3.0)
+		bulb.color = Color(1.0, 0.94, 0.65, 0.72)
+		bulb.z_index = 26
+		add_child(bulb)
 
 
 func update_props(open_doors: Array, panel: String) -> void:
@@ -512,237 +540,217 @@ func update_props(open_doors: Array, panel: String) -> void:
 			var door_id: String = str(id_var)
 			var is_open := door_id in open_doors
 			for node_var in door_nodes[door_id]:
-				var node: Node3D = node_var
+				var node: Node2D = node_var
 				node.visible = not is_open
 		previous_doors = open_doors
-	if panel != previous_panel and panel_mesh:
+	if panel != previous_panel and panel_sprite:
 		var key := "panel_" + panel
-		if assets.materials.has(key):
-			panel_mesh.material_override = assets.materials[key]
+		if assets.props.has(key):
+			panel_sprite.texture = assets.props[key]
 		previous_panel = panel
 
 
-func make_character(kind: String) -> Node3D:
-	var spec: Dictionary = CHARACTER_MODELS.get(kind, CHARACTER_MODELS["Prisoner"])
-	var root := Node3D.new()
-	var model: Node3D = (spec["model"] as PackedScene).instantiate()
-	model.name = "Model"
-	model.scale = Vector3.ONE * float(spec["scale"])
-	root.add_child(model)
+# --- Prison Architect 1 Animated 2D Characters ---
 
-	var mat_overrides: Dictionary = spec.get("materials", {})
-	var meshes: Array[MeshInstance3D] = []
-	for child_node in model.find_children("*", "MeshInstance3D", true, false):
-		var mesh_inst := child_node as MeshInstance3D
-		if mesh_inst == null or mesh_inst.mesh == null:
-			continue
-		mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		meshes.append(mesh_inst)
-		for surface in range(mesh_inst.mesh.get_surface_count()):
-			var base_mat := mesh_inst.mesh.surface_get_material(surface) as StandardMaterial3D
-			if base_mat != null and mat_overrides.has(base_mat.resource_name):
-				var custom := base_mat.duplicate() as StandardMaterial3D
-				custom.albedo_color = mat_overrides[base_mat.resource_name]
-				mesh_inst.set_surface_override_material(surface, custom)
+func make_character(kind: String) -> Node2D:
+	var root := Node2D.new()
+	root.z_index = 20
 
-	var anim: AnimationPlayer = model.get_node("AnimationPlayer")
-	var idle_clip: StringName = spec["idle"]
-	var walk_clip: StringName = spec["walk"]
-	anim.get_animation(idle_clip).loop_mode = Animation.LOOP_LINEAR
-	anim.get_animation(walk_clip).loop_mode = Animation.LOOP_LINEAR
-	anim.play(idle_clip)
+	var body := Sprite2D.new()
+	body.name = "Body"
+	var charset: Dictionary = assets.characters.get(kind, assets.characters["Prisoner"])
+	body.texture = charset["front"]
+	body.scale = Vector2(0.56, 0.56)
+	body.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	root.add_child(body)
 
-	var crouch_mod: Crouch = null
-	if bool(spec.get("crouch", false)):
-		var skeletons := model.find_children("*", "Skeleton3D", true, false)
-		if not skeletons.is_empty():
-			crouch_mod = Crouch.new()
-			(skeletons[0] as Skeleton3D).add_child(crouch_mod)
+	# Iconic Prison Architect floating animated hands!
+	var hand_tex: Texture2D = assets.characters["hand_light"] if kind in ["Navigator", "Guard"] else assets.characters["hand_med"]
+	var left_hand := Sprite2D.new()
+	left_hand.name = "LeftHand"
+	left_hand.texture = hand_tex
+	left_hand.scale = Vector2(0.54, 0.54)
+	left_hand.position = Vector2(-15.0, 6.0)
+	left_hand.z_index = 1
+	root.add_child(left_hand)
 
-	if bool(spec.get("cap", false)):
-		var cap_mat := StandardMaterial3D.new()
-		cap_mat.albedo_color = Color("131e30")
-		cap_mat.roughness = 0.72
-		var badge_mat := StandardMaterial3D.new()
-		badge_mat.albedo_color = Color("f0c850")
-		badge_mat.metallic = 0.75
-		badge_mat.roughness = 0.3
-		root.add_child(_make_box(Vector3(0.36, 0.11, 0.36), Vector3(0.0, 1.39, 0.0), cap_mat))
-		root.add_child(_make_box(Vector3(0.30, 0.035, 0.16), Vector3(0.0, 1.35, 0.19), cap_mat))
-		root.add_child(_make_box(Vector3(0.07, 0.055, 0.02), Vector3(0.0, 1.40, 0.185), badge_mat))
+	var right_hand := Sprite2D.new()
+	right_hand.name = "RightHand"
+	right_hand.texture = hand_tex
+	right_hand.scale = Vector2(0.54, 0.54)
+	right_hand.position = Vector2(15.0, 6.0)
+	right_hand.z_index = 1
+	root.add_child(right_hand)
 
-	# Soft ground shadow disc under feet.
-	var shadow := MeshInstance3D.new()
-	var disc := CylinderMesh.new()
-	disc.top_radius = 0.32
-	disc.bottom_radius = 0.32
-	disc.height = 0.012
-	disc.radial_segments = 16
-	shadow.mesh = disc
-	var smat := StandardMaterial3D.new()
-	smat.albedo_color = Color(0.02, 0.04, 0.06, 0.42)
-	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	shadow.material_override = smat
-	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	shadow.position = Vector3(0.0, 0.012, 0.0)
-	root.add_child(shadow)
+	# Carried bulky timber plank (hidden unless carrying heavy item)
+	var cargo := Sprite2D.new()
+	cargo.name = "Cargo"
+	cargo.texture = assets.characters["timber_carry"]
+	cargo.scale = Vector2(0.58, 0.58)
+	cargo.position = Vector2(0.0, 9.0)
+	cargo.z_index = 2
+	cargo.hide()
+	root.add_child(cargo)
 
-	if spec.has("ring"):
-		var ring := MeshInstance3D.new()
-		ring.name = "Ring"
-		var torus := TorusMesh.new()
-		torus.inner_radius = 0.30
-		torus.outer_radius = 0.35
-		torus.rings = 24
-		torus.ring_segments = 8
-		ring.mesh = torus
-		var rmat := StandardMaterial3D.new()
-		rmat.albedo_color = spec["ring"]
-		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		ring.material_override = rmat
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ring.position = Vector3(0.0, 0.026, 0.0)
-		root.add_child(ring)
-		root.set_meta("ring_mat", rmat)
-		root.set_meta("ring_base", spec["ring"])
+	# Subtle role/status pill tag below feet (classic Prison Architect "Stationed" pill!)
+	if kind in ["Navigator", "Smuggler", "Guard"]:
+		var tag_bg := ColorRect.new()
+		tag_bg.name = "TagBg"
+		tag_bg.color = Color(0.08, 0.11, 0.14, 0.78)
+		tag_bg.size = Vector2(52.0, 15.0)
+		tag_bg.position = Vector2(-26.0, 23.0)
+		tag_bg.z_index = 3
+		root.add_child(tag_bg)
+
+		var tag := Label.new()
+		tag.name = "Tag"
+		tag.text = "NAV" if kind == "Navigator" else ("SMUG" if kind == "Smuggler" else "Patrol")
+		tag.add_theme_font_size_override("font_size", 10)
+		tag.modulate = Color("7ef0d6") if kind == "Navigator" else (Color("ffc27a") if kind == "Smuggler" else Color("d6e2e8"))
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		tag.size = Vector2(52.0, 15.0)
+		tag.position = Vector2(-26.0, 22.0)
+		tag.z_index = 4
+		root.add_child(tag)
 
 	root.set_meta("kind", kind)
-	root.set_meta("anim", anim)
-	root.set_meta("idle_clip", idle_clip)
-	root.set_meta("walk_clip", walk_clip)
-	if crouch_mod != null:
-		root.set_meta("crouch", crouch_mod)
-	root.set_meta("meshes", meshes)
-	root.set_meta("blended", false)
+	root.set_meta("walk_phase", 0.0)
 	root.hide()
 	add_child(root)
 	return root
 
 
 func animate_character(
-		node: Node3D,
-		target_pos: Vector3,
+		node: Node2D,
+		target_pos: Vector2,
 		delta: float,
-		is_blended := false,
+		is_heavy := false,
 		is_crouched := false,
 		facing_override := Vector2.ZERO
 ) -> void:
-	var prev: Vector3 = node.position
+	var prev: Vector2 = node.position
 	var weight := 1.0 - exp(-22.0 * delta)
 	node.position = node.position.lerp(target_pos, weight)
 
-	var step_vec := Vector2(node.position.x - prev.x, node.position.z - prev.z)
-	var speed := step_vec.length() / maxf(delta, 0.001)
-	var moving := speed > 0.16
+	var step := node.position - prev
+	var speed := step.length() / maxf(delta, 0.001)
+	var moving := speed > 10.0
 
-	if moving:
-		var target_yaw := atan2(step_vec.x, step_vec.y)
-		node.rotation.y = lerp_angle(node.rotation.y, target_yaw, clampf(delta * 16.0, 0.0, 1.0))
-	elif facing_override.length_squared() > 0.01:
-		var look_yaw := atan2(facing_override.x, facing_override.y)
-		node.rotation.y = lerp_angle(node.rotation.y, look_yaw, clampf(delta * 10.0, 0.0, 1.0))
+	var dir := step.normalized() if moving else facing_override
+	var kind: String = str(node.get_meta("kind", "Prisoner"))
+	var charset: Dictionary = assets.characters.get(kind, assets.characters["Prisoner"])
+	var body: Sprite2D = node.get_node("Body")
+	var lh: Sprite2D = node.get_node("LeftHand")
+	var rh: Sprite2D = node.get_node("RightHand")
+	var cargo: Sprite2D = node.get_node("Cargo")
 
-	var anim: AnimationPlayer = node.get_meta("anim")
-	var idle_clip: StringName = node.get_meta("idle_clip")
-	var walk_clip: StringName = node.get_meta("walk_clip")
-	var desired_clip: StringName = walk_clip if moving else idle_clip
-	if anim.current_animation != desired_clip:
-		anim.play(desired_clip, 0.13)
+	if dir.length_squared() > 0.01:
+		if absf(dir.x) > absf(dir.y) * 1.15:
+			body.texture = charset["side"]
+			body.flip_h = dir.x < 0.0
+		elif dir.y < -0.1:
+			body.texture = charset["back"]
+			body.flip_h = false
+		else:
+			body.texture = charset["front"]
+			body.flip_h = false
+
+	var base_scale := Vector2(0.56, 0.48 if is_crouched else 0.56)
 	if moving:
-		anim.speed_scale = 0.72 if is_crouched else clampf(speed * 0.36, 0.85, 1.45)
+		var phase: float = float(node.get_meta("walk_phase", 0.0)) + delta * (9.5 if is_crouched else 13.5)
+		node.set_meta("walk_phase", phase)
+		var swing := sin(phase)
+		var bob := absf(swing) * 3.0
+		body.position.y = (3.5 if is_crouched else 0.0) - bob
+		body.rotation = swing * 0.08
+		body.scale = base_scale
+		lh.position = Vector2(-14.5, 6.0 + swing * 5.0)
+		rh.position = Vector2(14.5, 6.0 - swing * 5.0)
 	else:
-		anim.speed_scale = 1.0
+		body.position.y = 3.5 if is_crouched else 0.0
+		body.rotation = lerpf(body.rotation, 0.0, clampf(delta * 12.0, 0.0, 1.0))
+		body.scale = base_scale
+		lh.position = lh.position.lerp(Vector2(-14.5, 6.0), clampf(delta * 12.0, 0.0, 1.0))
+		rh.position = rh.position.lerp(Vector2(14.5, 6.0), clampf(delta * 12.0, 0.0, 1.0))
 
-	if node.has_meta("crouch"):
-		var crouch_mod: Crouch = node.get_meta("crouch")
-		crouch_mod.lowered = is_crouched
-
-	var was_blended: bool = bool(node.get_meta("blended", false))
-	if is_blended != was_blended:
-		node.set_meta("blended", is_blended)
-		var meshes: Array = node.get_meta("meshes", [])
-		for m_var in meshes:
-			var mesh_inst: MeshInstance3D = m_var
-			mesh_inst.transparency = 0.42 if is_blended else 0.0
-		if node.has_meta("ring_mat"):
-			var rmat: StandardMaterial3D = node.get_meta("ring_mat")
-			var base_col: Color = node.get_meta("ring_base")
-			rmat.albedo_color = Color(base_col.r, base_col.g, base_col.b, 0.35 if is_blended else 0.92)
+	body.modulate = Color(0.84, 0.90, 0.96, 0.94) if is_crouched else Color.WHITE
+	cargo.visible = is_heavy
+	if is_heavy:
+		lh.position = Vector2(-13.0, 8.5)
+		rh.position = Vector2(13.0, 8.5)
 
 
 func update_dynamic(next: Dictionary) -> void:
-	dynamic_mesh.clear_surfaces()
+	dynamic_state = next
+	if overlay_layer:
+		overlay_layer.queue_redraw()
+
 	if next.is_empty():
 		for gn_var in guard_nodes.values():
-			var gn: Node3D = gn_var
-			gn.hide()
+			(gn_var as Node2D).hide()
 		for in_var in item_nodes.values():
-			var itn: Node3D = in_var
-			itn.hide()
+			(in_var as Node2D).hide()
 		for dn_var in distractor_nodes.values():
-			var dn: Node3D = dn_var
-			dn.hide()
+			(dn_var as Node2D).hide()
 		return
 
 	var routine: Dictionary = next.get("routine", {})
 	target_phase = str(routine.get("phase", "free_time"))
 
-	# Update 3D guard models + floating state labels.
+	# Update Guards
 	var guards: Dictionary = next.get("guards", {})
 	for id_var in guard_nodes:
-		var gid: String = str(id_var)
-		var existing_g: Node3D = guard_nodes[gid]
-		existing_g.visible = guards.has(gid)
+		var gid := str(id_var)
+		(guard_nodes[gid] as Node2D).visible = guards.has(gid)
+
 	for id_var in guards:
-		var gid: String = str(id_var)
+		var gid := str(id_var)
 		var g: Dictionary = guards[gid]
 		if not guard_nodes.has(gid):
 			var created_g := make_character("Guard")
-			var lbl := Label3D.new()
-			lbl.name = "AlertLabel"
-			lbl.font_size = 44
-			lbl.pixel_size = 0.011
-			lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			lbl.outline_modulate = Color("10161c")
-			lbl.outline_size = 10
-			lbl.position = Vector3(0.0, 1.78, 0.0)
-			created_g.add_child(lbl)
+			var alert := Label.new()
+			alert.name = "Alert"
+			alert.add_theme_font_size_override("font_size", 22)
+			alert.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			alert.size = Vector2(90.0, 28.0)
+			alert.position = Vector2(-45.0, -48.0)
+			alert.z_index = 6
+			created_g.add_child(alert)
 			guard_nodes[gid] = created_g
-		var gnode: Node3D = guard_nodes[gid]
+		var gnode: Node2D = guard_nodes[gid]
 		var gpos := world_position(g.pos)
 		var gdir := Vector2(float(g.dir[0]), float(g.dir[1]))
 		if not gnode.visible:
 			gnode.position = gpos
-			if gdir.length_squared() > 0.01:
-				gnode.rotation.y = atan2(gdir.x, gdir.y)
 		gnode.set_meta("target_pos", gpos)
 		gnode.set_meta("target_dir", gdir)
 		gnode.show()
+
 		var state := str(g.get("state", "patrol"))
-		var alert_lbl: Label3D = gnode.get_node("AlertLabel")
-		var ring_col := Color("f5c054")
+		var alert_lbl: Label = gnode.get_node("Alert")
+		var tag_lbl: Label = gnode.get_node("Tag")
 		if state == "curious":
 			alert_lbl.text = "?"
-			alert_lbl.modulate = Color("f5c054")
-			ring_col = Color("f5c054")
+			alert_lbl.modulate = Color("ffcf4d")
+			tag_lbl.text = "Curious"
+			tag_lbl.modulate = Color("ffcf4d")
 		elif state == "investigating":
 			alert_lbl.text = "!"
-			alert_lbl.modulate = Color("ff7043")
-			ring_col = Color("ff7043")
+			alert_lbl.modulate = Color("ff7847")
+			tag_lbl.text = "Alert!"
+			tag_lbl.modulate = Color("ff7847")
 		elif state == "frisking":
 			alert_lbl.text = "FRISK!"
-			alert_lbl.modulate = Color("ef5350")
-			ring_col = Color("ef5350")
+			alert_lbl.modulate = Color("ff4d4d")
+			tag_lbl.text = "Frisking"
+			tag_lbl.modulate = Color("ff4d4d")
 		else:
 			alert_lbl.text = ""
-			ring_col = Color("7b9cb8")
-		if gnode.has_meta("ring_mat"):
-			var rmat: StandardMaterial3D = gnode.get_meta("ring_mat")
-			rmat.albedo_color = ring_col
+			tag_lbl.text = "Patrol"
+			tag_lbl.modulate = Color("c9d8e0")
 
-	# Update 3D world item sprites.
+	# Update Collectible World Items
 	var seen_items := {}
 	var world_items: Array = next.get("items", [])
 	for item_var in world_items:
@@ -750,175 +758,137 @@ func update_dynamic(next: Dictionary) -> void:
 		var iid := str(item.id)
 		seen_items[iid] = true
 		if not item_nodes.has(iid):
-			var holder := Node3D.new()
-			var sp := Sprite3D.new()
+			var holder := Node2D.new()
+			holder.z_index = 19
+			var sp := Sprite2D.new()
 			var cat := str(item.get("category", "discreet"))
-			sp.texture = assets.item_textures.get(cat, assets.item_textures["discreet"])
-			sp.pixel_size = 0.055
-			sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-			sp.shaded = false
+			sp.texture = assets.items.get(cat, assets.items["discreet"])
+			sp.scale = Vector2(0.76, 0.76)
 			holder.add_child(sp)
-			var ilbl := Label3D.new()
+			var ilbl := Label.new()
 			ilbl.text = str(item.get("name", iid))
-			ilbl.font_size = 28
-			ilbl.pixel_size = 0.007
-			ilbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			ilbl.add_theme_font_size_override("font_size", 11)
+			ilbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			ilbl.modulate = Color("8ef0c8") if cat == "concealable" else (Color("ffe082") if cat == "discreet" else Color("ff9e6b"))
-			ilbl.outline_modulate = Color("0e141a")
-			ilbl.outline_size = 8
-			ilbl.position = Vector3(0.0, 0.56, 0.0)
+			ilbl.size = Vector2(120.0, 18.0)
+			ilbl.position = Vector2(-60.0, 18.0)
 			holder.add_child(ilbl)
 			add_child(holder)
 			item_nodes[iid] = holder
-		var inode: Node3D = item_nodes[iid]
+		var inode: Node2D = item_nodes[iid]
 		var ipos := world_position(item.pos)
-		inode.position = Vector3(ipos.x, 0.46, ipos.z)
+		inode.position = ipos
+		inode.set_meta("base_y", ipos.y)
 		inode.show()
 	for id_var in item_nodes:
-		var iid: String = str(id_var)
+		var iid := str(id_var)
 		if not seen_items.has(iid):
-			var hidden_item: Node3D = item_nodes[iid]
-			hidden_item.hide()
+			(item_nodes[iid] as Node2D).hide()
 
-	# Update 3D distractor sprites (carts / tray racks / compressor).
+	# Update Distractors (Laundry Cart / Tray Rack / Compressor)
 	var distractors: Array = next.get("distractors", [])
 	for dist_var in distractors:
 		var dist: Dictionary = dist_var
 		var did := str(dist.id)
 		if not distractor_nodes.has(did):
-			var dholder := Node3D.new()
-			var sp := Sprite3D.new()
+			var dholder := Node2D.new()
+			dholder.z_index = 13
+			var sp := Sprite2D.new()
 			sp.name = "Icon"
-			sp.texture = assets.item_textures["distractor"]
-			sp.pixel_size = 0.062
-			sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-			sp.shaded = false
+			sp.texture = assets.items["distractor"]
+			sp.scale = Vector2(0.92, 0.92)
 			dholder.add_child(sp)
-			var dlbl := Label3D.new()
+			var dlbl := Label.new()
 			dlbl.text = str(dist.get("name", did))
-			dlbl.font_size = 26
-			dlbl.pixel_size = 0.0068
-			dlbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			dlbl.add_theme_font_size_override("font_size", 11)
+			dlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			dlbl.modulate = Color("ffd97d")
-			dlbl.outline_modulate = Color("0e141a")
-			dlbl.outline_size = 8
-			dlbl.position = Vector3(0.0, 0.62, 0.0)
+			dlbl.size = Vector2(130.0, 18.0)
+			dlbl.position = Vector2(-65.0, 20.0)
 			dholder.add_child(dlbl)
 			add_child(dholder)
 			distractor_nodes[did] = dholder
-		var dnode: Node3D = distractor_nodes[did]
-		var dpos := world_position(dist.pos)
-		dnode.position = Vector3(dpos.x, 0.48, dpos.z)
-		var dicon: Sprite3D = dnode.get_node("Icon")
+		var dnode: Node2D = distractor_nodes[did]
+		dnode.position = world_position(dist.pos)
+		var dicon: Sprite2D = dnode.get_node("Icon")
 		dicon.modulate = Color("ffe082") if bool(dist.get("active", false)) else (Color.WHITE if float(dist.get("cooldown", 0.0)) <= 0.0 else Color("8a9aa3"))
 		dnode.show()
 
-	# Draw 3D ground triangles (guard vision cones).
-	var has_tris := false
+
+func _draw_dynamic_overlay(canvas: Node2D) -> void:
+	if dynamic_state.is_empty():
+		return
+
+	# 1. Guard vision cones
+	var guards: Dictionary = dynamic_state.get("guards", {})
 	for id_var in guards:
 		var g: Dictionary = guards[id_var]
-		if not has_tris:
-			dynamic_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-			has_tris = true
-		var center := world_position(g.pos) + Vector3(0.0, 0.04, 0.0)
+		var center := world_position(g.pos)
 		var dir := Vector2(float(g.dir[0]), float(g.dir[1])).normalized()
+		var vr := float(g.get("vision_range", 6.0)) * TILE
+		var half_fov := deg_to_rad(float(g.get("fov_deg", 85.0)) * 0.5)
 		var state := str(g.get("state", "patrol"))
-		var vr := float(g.get("vision_range", 6.0))
-		var half_fov := deg_to_rad(float(g.get("fov_deg", 90.0)) * 0.5)
-		var col := Color(0.95, 0.88, 0.45, 0.22)
+		var col := Color(0.98, 0.88, 0.38, 0.22)
 		if state == "curious":
-			col = Color(0.98, 0.72, 0.25, 0.30)
+			col = Color(1.0, 0.74, 0.22, 0.30)
 		elif state == "investigating":
-			col = Color(0.98, 0.42, 0.22, 0.34)
+			col = Color(1.0, 0.42, 0.20, 0.34)
 		elif state == "frisking":
-			col = Color(0.95, 0.18, 0.22, 0.40)
-		var base_angle := dir.angle()
-		for i in 12:
-			var a0 := base_angle - half_fov + (half_fov * 2.0) * (float(i) / 12.0)
-			var a1 := base_angle - half_fov + (half_fov * 2.0) * (float(i + 1) / 12.0)
-			var p0 := center + Vector3(cos(a0) * vr, 0.0, sin(a0) * vr)
-			var p1 := center + Vector3(cos(a1) * vr, 0.0, sin(a1) * vr)
-			dynamic_mesh.surface_set_color(col)
-			dynamic_mesh.surface_add_vertex(center)
-			dynamic_mesh.surface_set_color(Color(col.r, col.g, col.b, col.a * 0.35))
-			dynamic_mesh.surface_add_vertex(p0)
-			dynamic_mesh.surface_add_vertex(p1)
-	if has_tris:
-		dynamic_mesh.surface_end()
+			col = Color(0.96, 0.20, 0.22, 0.40)
+		var pts := PackedVector2Array([center])
+		var base_ang := dir.angle()
+		for i in 15:
+			var a := base_ang - half_fov + (half_fov * 2.0) * (float(i) / 14.0)
+			pts.append(center + Vector2(cos(a), sin(a)) * vr)
+		canvas.draw_colored_polygon(pts, col)
+		canvas.draw_polyline(pts, Color(col.r, col.g, col.b, minf(col.a + 0.25, 0.75)), 1.6)
 
-	# Draw 3D ground lines (rings for masks, noises, blend spots, stashes, pass-throughs, patrol preview).
-	dynamic_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
-	var drew_line := false
-
-	var ambient_masks: Array = next.get("ambient_masks", [])
-	for mask_var in ambient_masks:
-		var mask: Dictionary = mask_var
-		if bool(mask.get("active", false)):
-			_add_ring(world_position(mask.pos), float(mask.radius), 0.05, Color(0.35, 0.88, 0.95, 0.65), 28)
-			drew_line = true
-
-	for dist_var in distractors:
-		var dist: Dictionary = dist_var
-		if bool(dist.get("active", false)):
-			_add_ring(world_position(dist.pos), float(dist.radius), 0.05, Color(0.98, 0.78, 0.30, 0.75), 28)
-			drew_line = true
-
-	var noises: Array = next.get("noises", [])
-	for noise_var in noises:
-		var noise: Dictionary = noise_var
-		var alpha := clampf(float(noise.get("alpha", 0.5)), 0.0, 1.0)
-		var r := maxf(float(noise.radius) * (1.0 - alpha * 0.45), 0.25)
-		var col := Color(0.35, 0.85, 0.95, alpha * 0.85) if bool(noise.get("masked", false)) else Color(0.98, 0.45, 0.25, alpha * 0.92)
-		_add_ring(world_position(noise.pos), r, 0.06, col, 24)
-		drew_line = true
-
-	var stashes: Array = next.get("stashes", [])
-	for stash_var in stashes:
-		var stash: Dictionary = stash_var
-		var stash_items: Array = stash.get("items", [])
-		var col := Color("f6d575") if not stash_items.is_empty() else Color("6ca3b8")
-		_add_ring(world_position(stash.pos), 0.36, 0.05, col, 12)
-		drew_line = true
-
-	var pass_throughs: Array = next.get("pass_throughs", [])
-	for pt_var in pass_throughs:
-		var pt: Dictionary = pt_var
-		var has_item := not str(pt.get("item", "")).is_empty()
-		var col := Color("ffe082") if has_item else Color("7fa6a6")
-		_add_ring(world_position(pt.pos), 0.42, 0.05, col, 12)
-		drew_line = true
-
-	for id_var in guards:
-		var g: Dictionary = guards[id_var]
+		# Navigator Patrol Read (F) preview arrow & next waypoint target
 		if g.has("patrol_preview"):
 			var preview: Dictionary = g.patrol_preview
-			var p0 := world_position(g.pos) + Vector3(0.0, 0.12, 0.0)
-			var p1 := world_position(preview.next) + Vector3(0.0, 0.12, 0.0)
-			dynamic_mesh.surface_set_color(Color(0.58, 0.95, 0.85, 0.92))
-			dynamic_mesh.surface_add_vertex(p0)
-			dynamic_mesh.surface_add_vertex(p1)
-			_add_ring(world_position(preview.next), 0.32, 0.12, Color(0.58, 0.95, 0.85, 0.92), 12)
-			drew_line = true
+			var nxt := world_position(preview.next)
+			canvas.draw_line(center, nxt, Color(0.32, 0.95, 0.84, 0.90), 3.0)
+			canvas.draw_arc(nxt, 15.0, 0.0, TAU, 20, Color(0.32, 0.95, 0.84, 0.95), 2.8)
 
-	if drew_line:
-		dynamic_mesh.surface_end()
-	else:
-		dynamic_mesh.surface_set_color(Color(0, 0, 0, 0))
-		dynamic_mesh.surface_add_vertex(Vector3.ZERO)
-		dynamic_mesh.surface_add_vertex(Vector3.ZERO)
-		dynamic_mesh.surface_end()
+	# 2. Active ambient sound masks
+	for mask_var in dynamic_state.get("ambient_masks", []):
+		var mask: Dictionary = mask_var
+		if bool(mask.get("active", false)):
+			var mp := world_position(mask.pos)
+			var mr := float(mask.radius) * TILE
+			canvas.draw_circle(mp, mr, Color(0.28, 0.85, 0.95, 0.09))
+			canvas.draw_arc(mp, mr, 0.0, TAU, 36, Color(0.28, 0.85, 0.95, 0.60), 2.2)
+
+	# 3. Active distractor noise zones
+	for dist_var in dynamic_state.get("distractors", []):
+		var dist: Dictionary = dist_var
+		if bool(dist.get("active", false)):
+			var dp := world_position(dist.pos)
+			var dr := float(dist.radius) * TILE
+			canvas.draw_circle(dp, dr, Color(0.98, 0.78, 0.28, 0.10))
+			canvas.draw_arc(dp, dr, 0.0, TAU, 36, Color(0.98, 0.78, 0.28, 0.72), 2.5)
+
+	# 4. Expanding acoustic noise pulses
+	for noise_var in dynamic_state.get("noises", []):
+		var noise: Dictionary = noise_var
+		var alpha := clampf(float(noise.get("alpha", 0.5)), 0.0, 1.0)
+		var nr := maxf(float(noise.radius) * (1.0 - alpha * 0.45), 0.3) * TILE
+		var col := Color(0.32, 0.85, 0.95, alpha * 0.85) if bool(noise.get("masked", false)) else Color(0.98, 0.44, 0.24, alpha * 0.92)
+		canvas.draw_arc(world_position(noise.pos), nr, 0.0, TAU, 28, col, 2.8)
+
+	# 5. Stashes & Pass-throughs
+	for stash_var in dynamic_state.get("stashes", []):
+		var stash: Dictionary = stash_var
+		var stash_items: Array = stash.get("items", [])
+		var scol := Color("f6d575") if not stash_items.is_empty() else Color("5ba8cc")
+		canvas.draw_arc(world_position(stash.pos), 17.0, 0.0, TAU, 20, scol, 2.4)
+
+	for pt_var in dynamic_state.get("pass_throughs", []):
+		var pt: Dictionary = pt_var
+		var has_item := not str(pt.get("item", "")).is_empty()
+		var pcol := Color("ffe082") if has_item else Color("6ed4bc")
+		canvas.draw_arc(world_position(pt.pos), 19.0, 0.0, TAU, 20, pcol, 2.6)
 
 
-func _add_ring(center: Vector3, radius: float, y: float, col: Color, segs: int) -> void:
-	dynamic_mesh.surface_set_color(col)
-	for i in segs:
-		var a0 := TAU * float(i) / float(segs)
-		var a1 := TAU * float(i + 1) / float(segs)
-		dynamic_mesh.surface_add_vertex(Vector3(center.x + cos(a0) * radius, y, center.z + sin(a0) * radius))
-		dynamic_mesh.surface_add_vertex(Vector3(center.x + cos(a1) * radius, y, center.z + sin(a1) * radius))
-
-
-func world_position(coords: Array) -> Vector3:
-	return Vector3(float(coords[0]), 0.0, float(coords[1]))
+func world_position(coords: Array) -> Vector2:
+	return Vector2(float(coords[0]), float(coords[1])) * TILE

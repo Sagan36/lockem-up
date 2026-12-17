@@ -9,7 +9,7 @@ var muted := false
 var players := {}
 var rng := RandomNumberGenerator.new()
 var step_timer := 0.0
-var prev_pos := Vector3.ZERO
+var prev_pos := Vector2.ZERO
 var has_prev_pos := false
 
 
@@ -54,12 +54,12 @@ func reset_steps() -> void:
 	step_timer = 0.0
 
 
-func update_footsteps(pos: Vector3, delta: float, is_crouched: bool, is_heavy: bool) -> void:
+func update_footsteps(pos: Vector2, delta: float, is_crouched: bool, is_heavy: bool) -> void:
 	if not has_prev_pos:
 		prev_pos = pos
 		has_prev_pos = true
 		return
-	var dist := Vector2(pos.x - prev_pos.x, pos.z - prev_pos.z).length()
+	var dist := pos.distance_to(prev_pos)
 	prev_pos = pos
 	var speed := dist / maxf(delta, 0.001)
 	if speed > 0.45:
