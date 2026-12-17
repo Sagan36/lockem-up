@@ -5,6 +5,7 @@ const CellBlockMap := preload("res://scripts/world/cell_block_map.gd")
 const Lobby := preload("res://scripts/online/lobby.gd")
 const Online := preload("res://scripts/online/online.gd")
 const PrisonSFX := preload("res://scripts/audio/prison_sfx.gd")
+const MinigameOverlay := preload("res://scripts/ui/minigame_overlay.gd")
 const GAME := "cell-block-1"
 const ICONS := {"Triangle": "△", "Circle": "○", "Square": "□"}
 const PHASE_NAMES := {
@@ -32,6 +33,8 @@ var target_zoom := DEFAULT_ZOOM
 var inv_panel: PanelContainer
 var inv_slots: Array[Label] = []
 var bulky_slot: Label
+var minigame_overlay: MinigameOverlay
+var pause_overlay: ColorRect
 var victory_overlay: ColorRect
 var victory_route_label: Label
 var victory_stats_label: Label
@@ -56,6 +59,9 @@ func _ready() -> void:
 	add_child(sfx)
 	$HUD.add_child(lobby)
 	_build_inventory_hud()
+	minigame_overlay = MinigameOverlay.new()
+	$HUD.add_child(minigame_overlay)
+	_build_pause_overlay()
 	_build_victory_overlay()
 	lobby.connect_requested.connect(connect_room)
 	lobby.back.connect(back)
@@ -100,6 +106,10 @@ func leave_room(message := "") -> void:
 	sfx.reset_steps()
 	if inv_panel:
 		inv_panel.hide()
+	if minigame_overlay:
+		minigame_overlay.hide()
+	if pause_overlay:
+		pause_overlay.hide()
 	if victory_overlay:
 		victory_overlay.hide()
 	lobby.show_form(message)
@@ -129,12 +139,24 @@ func _input(event: InputEvent) -> void:
 		return
 	var key: Key = event.physical_keycode if event.physical_keycode else event.keycode
 	if key == KEY_ESCAPE and event.pressed:
-		back()
+		if not role.is_empty():
+			var mode_now := str(view.get("mode", "play"))
+			if not view.get("minigame", {}).is_empty():
+				controls.handle(KEY_G, true, role)
+				controls.handle(KEY_G, false, role)
+			elif mode_now == "paused":
+				controls.menu = "play"
+			elif mode_now == "play":
+				controls.menu = "pause"
+			else:
+				leave_room()
+		else:
+			back()
 		get_viewport().set_input_as_handled()
 	elif key == KEY_F2 and event.pressed:
 		sfx.muted = not sfx.muted
 		get_viewport().set_input_as_handled()
-	elif key == KEY_R and event.pressed and str(view.get("mode", "play")) == "won":
+	elif key == KEY_R and event.pressed and str(view.get("mode", "play")) in ["won", "paused"]:
 		request_restart()
 		get_viewport().set_input_as_handled()
 	elif not role.is_empty():
@@ -170,18 +192,22 @@ func apply_view(next: Dictionary) -> void:
 			inv_panel.show()
 		lobby.hide()
 	var prev_view := view
-	var was_won := str(prev_view.get("mode", "play")) == "won"
+	var prev_mode := str(prev_view.get("mode", "play"))
 	view = next
 	if not prev_view.is_empty() and next.type != "ready":
 		sfx.compare_views(prev_view, next)
-	var is_won := str(next.get("mode", "play")) == "won"
-	if was_won and not is_won and local_avatar:
+	var cur_mode := str(next.get("mode", "play"))
+	if prev_mode == "won" and cur_mode == "play" and local_avatar:
 		local_avatar.position = block.world_position(next.position)
 		camera.position = local_avatar.position
 		camera.reset_smoothing()
 		sfx.reset_steps()
+	if minigame_overlay:
+		minigame_overlay.apply_state(next.get("minigame", {}) if cur_mode == "play" else {})
+	if pause_overlay:
+		pause_overlay.visible = cur_mode == "paused"
 	if victory_overlay:
-		if is_won:
+		if cur_mode == "won":
 			_show_victory(next.get("victory", {}))
 		else:
 			victory_overlay.hide()
@@ -243,7 +269,7 @@ func update_hud() -> void:
 		role.to_upper(), PHASE_NAMES.get(phase, phase.to_upper()), remaining, ACCESS_NAMES.get(access_state, access_state.to_upper())
 	]
 	player_role.modulate = Color("95dcc9") if navigator else Color("fac590")
-	bindings.text = "WASD Move · E Use/Pick/Hide · G Drop/Pass · Q Crouch · C Signals (1-4) · Wheel Zoom · F2 Mute"
+	bindings.text = "WASD Move · E Use/Pick/Dig · G Drop/Pass · T Cover · Q Crouch · C Signals · Esc Pause"
 	if navigator:
 		bindings.text += " · M Tattoo · F Patrol Read"
 	var contact_parts := PackedStringArray()
@@ -266,12 +292,25 @@ func update_hud() -> void:
 	var tun_stage := int(tunnel.get("stage", 0))
 	var tun_stages := int(tunnel.get("stages", 3))
 	var tun_ready: Array = tunnel.get("ready", [])
-	if str(view.get("mode", "play")) == "won":
+	var boat: Dictionary = view.get("boat", {})
+	var boat_rep := bool(boat.get("repaired", false))
+	var boat_deliv := bool(boat.get("timber_delivered", false))
+	var boat_boarded: Array = boat.get("boarded", [])
+	var cur_mode := str(view.get("mode", "play"))
+	if cur_mode == "won":
 		objective.text = "Escaped together! Press R to play again"
+	elif cur_mode == "paused":
+		objective.text = "Game paused · press Esc to resume"
+	elif boat_rep and role in boat_boarded:
+		objective.text = "On board the boat · wait for your partner (%d/2)" % boat_boarded.size()
 	elif tun_open and role in tun_ready:
 		objective.text = "Wait for your partner at the coastal tunnel exit (%d/2)" % tun_ready.size()
+	elif boat_rep:
+		objective.text = "Boat repaired! Both players board at the dock to escape"
 	elif tun_open:
 		objective.text = "Tunnel open! Crawl through the cell hole to escape together"
+	elif boat_deliv and view.sector in ["dock", "coast"]:
+		objective.text = "Align timber plank at the boat & test at the Dock Lever"
 	elif hud.in_cell and not view.reunited:
 		objective.text = "Leave your cell"
 	elif tun_stage > 0:
@@ -410,6 +449,65 @@ func _update_inventory_hud(hud: Dictionary) -> void:
 func request_restart() -> void:
 	controls.clear()
 	controls.menu = "restart"
+
+
+func _build_pause_overlay() -> void:
+	pause_overlay = ColorRect.new()
+	pause_overlay.color = Color(0.035, 0.06, 0.09, 0.78)
+	pause_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pause_overlay.add_child(center)
+
+	var card := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.07, 0.11, 0.15, 0.96)
+	style.border_color = Color("7bc9d4")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(26)
+	card.add_theme_stylebox_override("panel", style)
+	card.custom_minimum_size = Vector2(360.0, 0.0)
+	center.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	card.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "GAME PAUSED"
+	title.add_theme_font_size_override("font_size", 26)
+	title.modulate = Color("f2ebd9")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+
+	var resume_btn := Button.new()
+	resume_btn.text = "Resume (Esc)"
+	resume_btn.custom_minimum_size = Vector2(240.0, 38.0)
+	resume_btn.pressed.connect(func(): controls.menu = "play")
+	vbox.add_child(resume_btn)
+
+	var restart_btn := Button.new()
+	restart_btn.text = "Restart Match (R)"
+	restart_btn.custom_minimum_size = Vector2(240.0, 38.0)
+	restart_btn.pressed.connect(request_restart)
+	vbox.add_child(restart_btn)
+
+	var mute_btn := Button.new()
+	mute_btn.text = "Toggle Sound (F2)"
+	mute_btn.custom_minimum_size = Vector2(240.0, 38.0)
+	mute_btn.pressed.connect(func(): sfx.muted = not sfx.muted)
+	vbox.add_child(mute_btn)
+
+	var leave_btn := Button.new()
+	leave_btn.text = "Leave Room"
+	leave_btn.custom_minimum_size = Vector2(240.0, 38.0)
+	leave_btn.pressed.connect(leave_room)
+	vbox.add_child(leave_btn)
+
+	pause_overlay.hide()
+	$HUD.add_child(pause_overlay)
 
 
 func _build_victory_overlay() -> void:

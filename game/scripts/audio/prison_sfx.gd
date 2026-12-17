@@ -37,6 +37,10 @@ func _ready() -> void:
 	_register("stage_done", _synth_chime([440.0, 659.25, 880.0], 0.085), -8.0)
 	_register("tunnel_crawl", _synth_thud(145.0, 52.0, 0.28), -9.0)
 	_register("victory", _synth_chime([440.0, 554.37, 659.25, 880.0, 1108.73, 1318.51], 0.095), -7.0)
+	_register("pin_click", _synth_chime([1180.0, 1560.0], 0.032), -9.0)
+	_register("pin_slip", _synth_clatter(), -10.0)
+	_register("rug_slide", _synth_rustle(0.18), -11.0)
+	_register("boat_fit", _synth_thud(220.0, 110.0, 0.12), -10.0)
 
 
 func _register(sfx_name: String, stream: AudioStreamWAV, vol_db: float) -> void:
@@ -114,11 +118,34 @@ func compare_views(old: Dictionary, now: Dictionary) -> void:
 	if now_doors.size() > old_doors.size():
 		play("door_open", 0.05)
 
-	# Tunnel stage complete or tunnel opened
+	# Tunnel stage complete, opened, or rug cover toggled
 	var old_tun: Dictionary = old.get("tunnel", {})
 	var now_tun: Dictionary = now.get("tunnel", {})
 	if int(now_tun.get("stage", 0)) > int(old_tun.get("stage", 0)) or (bool(now_tun.get("open", false)) and not bool(old_tun.get("open", false))):
 		play("stage_done")
+	elif bool(now_tun.get("covered", false)) != bool(old_tun.get("covered", false)):
+		play("rug_slide", 0.06)
+
+	# Boat repair & delivery cues
+	var old_boat: Dictionary = old.get("boat", {})
+	var now_boat: Dictionary = now.get("boat", {})
+	if bool(now_boat.get("repaired", false)) and not bool(old_boat.get("repaired", false)):
+		play("panel_accept")
+	elif bool(now_boat.get("timber_delivered", false)) and not bool(old_boat.get("timber_delivered", false)):
+		play("stage_done")
+	elif int(now_boat.get("slot", 0)) != int(old_boat.get("slot", 0)) and int(now_boat.get("slot", 0)) > 0:
+		play("boat_fit", 0.06)
+	elif str(now_boat.get("test_result", "")) != str(old_boat.get("test_result", "")) and str(now_boat.get("test_result", "")) in ["too_bow", "too_stern", "no_plank"]:
+		play("panel_error")
+
+	# Lockpick pin set / slip cues
+	var old_mg: Dictionary = old.get("minigame", {})
+	var now_mg: Dictionary = now.get("minigame", {})
+	if str(now_mg.get("kind", "")) == "lockpick" and str(old_mg.get("kind", "")) == "lockpick":
+		if int(now_mg.get("pin", 0)) > int(old_mg.get("pin", 0)):
+			play("pin_click", 0.05)
+		elif str(now_mg.get("feedback", "")).begins_with("Slip!") and str(now_mg.get("feedback", "")) != str(old_mg.get("feedback", "")):
+			play("pin_slip", 0.08)
 
 	# Capture
 	if int(now.get("captures", 0)) > int(old.get("captures", 0)):

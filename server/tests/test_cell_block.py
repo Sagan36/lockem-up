@@ -348,3 +348,125 @@ class CellBlockTests(unittest.TestCase):
         self.assertEqual(game.tunnel_stage, 0)
         self.assertFalse(game.tunnel_open)
         self.assertEqual(game.items["metal_spoon"]["state"], "world")
+
+    def test_lockpicking_pin_pressure_cancel_slip_and_unlock(self):
+        game = CellBlockSession()
+        n = game.players[NAV]
+        game.reunited = True
+
+        # Without Service Key, cannot open lockpick minigame on Library Shortcut (J).
+        n.x, n.z = 9.5, 39.5
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertIsNone(game.minigames[NAV])
+        self.assertNotIn("library_shortcut", game.open_doors)
+
+        # Pick up Service Key in Security and open lockpick minigame.
+        n.x, n.z = 31.5, 33.5
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertIn("service_key", game.inventory[NAV])
+        n.x, n.z = 9.5, 39.5
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertIsNotNone(game.minigames[NAV])
+        self.assertEqual(game.minigames[NAV]["kind"], "lockpick")
+
+        # Moving cancels cleanly and keeps the Service Key.
+        game.tick({NAV: {"held": ["left"]}})
+        self.assertIsNone(game.minigames[NAV])
+        self.assertIn("service_key", game.inventory[NAV])
+
+        # Re-open, slip once (noise emitted), then set all 3 pins via hold+release E.
+        n.x, n.z = 9.5, 39.5
+        game.tick({NAV: {"press": ["use"]}})
+        game.tick({NAV: {"press": ["Triangle"]}})  # height 0.0 -> guaranteed slip
+        self.assertTrue(any(noise["kind"] == "lockpick_slip" for noise in game.noises))
+        for _ in range(3):
+            mg = game.minigames[NAV]
+            target = mg["targets"][mg["pin"]]
+            for _ in range(120):
+                game.tick({NAV: {"held": ["use"]}})
+                if abs(mg["height"] - target) <= 0.08:
+                    break
+            game.tick({})  # Release E inside green sweet spot!
+        self.assertIsNone(game.minigames[NAV])
+        self.assertIn("library_shortcut", game.open_doors)
+        self.assertIn("service_key", game.inventory[NAV])
+
+    def test_boat_route_delivery_coop_repair_and_joint_boarding(self):
+        game = CellBlockSession()
+        n, s = game.players[NAV], game.players[SMUG]
+        game.reunited = True
+        game.open_doors.update("nsABY")
+
+        # Deliver Boat Timber to dock hull station (safe checkpoint across captures).
+        n.x, n.z = 32.5, 43.5
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.bulky[NAV], "boat_timber")
+        n.x, n.z = game.boat["hull_station"]
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertTrue(game.boat_timber_delivered)
+        self.assertEqual(game.items["boat_timber"]["state"], "used")
+        game.capture("test")
+        self.assertTrue(game.boat_timber_delivered)
+
+        # Cooperative repair: Navigator aligns plank in wrong slot, Smuggler pulls Dock Test Lever.
+        n.x, n.z = game.boat["hull_station"]
+        s.x, s.z = game.boat["test_station"]
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.minigames[NAV]["kind"], "boat_hull")
+        wrong_slot = 1 if game.boat_target_slot != 1 else 2
+        slot_keys = ["Triangle", "Circle", "Square"]
+        game.tick({NAV: {"press": [slot_keys[wrong_slot - 1]]}})
+        game.tick({SMUG: {"press": ["use"]}})
+        self.assertFalse(game.boat_repaired)
+        self.assertIn(game.boat_test_result, ("too_bow", "too_stern"))
+
+        # Adjust to target slot and test -> repaired!
+        game.tick({NAV: {"press": [slot_keys[game.boat_target_slot - 1]]}})
+        game.tick({SMUG: {"press": ["use"]}})
+        self.assertTrue(game.boat_repaired)
+        self.assertIsNone(game.minigames[NAV])
+
+        # Joint boarding: 1st player waits (can disembark), 2nd player triggers boat victory!
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.boat_boarded, {NAV})
+        self.assertEqual(game.mode, "play")
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.boat_boarded, set())
+        s.x, s.z = game.boat["hull_station"]
+        game.tick({NAV: {"press": ["use"]}, SMUG: {"press": ["use"]}})
+        self.assertEqual(game.mode, "won")
+        self.assertEqual(game.victory["route"], "boat")
+
+    def test_tunnel_rug_cover_hides_from_guard_and_shared_pause(self):
+        game = CellBlockSession()
+        n = game.players[NAV]
+        game.tunnel_stage = 1
+        n.x, n.z = game.tunnel["entry"]
+        guard = game.guards[0]
+        guard.x, guard.z = 3.8, 4.8
+        guard.face(*game.tunnel["entry"])
+
+        # Uncovered tunnel alerts the guard!
+        game.tick({})
+        self.assertEqual(guard.state, "investigating")
+
+        # Cover tunnel with rug (T) -> hidden from guard & blocks digging.
+        guard.reset()
+        guard.x, guard.z = 3.8, 4.8
+        guard.face(*game.tunnel["entry"])
+        game.tick({NAV: {"press": ["cover"]}})
+        self.assertTrue(game.tunnel_covered)
+        game.tick({NAV: {"held": ["use"]}})
+        self.assertEqual(game.tunnel_stage_progress, 0.0)
+        self.assertEqual(guard.state, "patrol")
+
+        # Shared pause freezes simulation ticks until resumed.
+        ticks_before = game.ticks
+        game.tick({"menu": "pause"})
+        self.assertEqual(game.mode, "paused")
+        game.tick({NAV: {"held": ["right"]}})
+        self.assertEqual(game.ticks, ticks_before)
+        game.tick({"menu": "play"})
+        self.assertEqual(game.mode, "play")
+        game.tick({})
+        self.assertEqual(game.ticks, ticks_before + 1)

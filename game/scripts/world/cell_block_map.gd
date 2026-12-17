@@ -35,6 +35,9 @@ var item_nodes := {}
 var distractor_nodes := {}
 var tunnel_entry_node: Node2D
 var tunnel_exit_node: Node2D
+var boat_sprite: Sprite2D
+var boat_hull_label: Label
+var boat_test_node: Node2D
 var anim_time := 0.0
 var target_phase := "free_time"
 
@@ -376,7 +379,7 @@ func _build_layout_props(doors_data: Dictionary) -> void:
 					panel_sprite = _add_sprite(assets.props["panel_idle"], center, Vector2(TILE * 0.92, TILE * 0.92), 14)
 				"Q":
 					if (x == 0 or line[x - 1] != "Q") and (z == 0 or str(layout[z - 1])[x] != "Q"):
-						_add_sprite(assets.props["boat"], Vector2(float(x) + 2.0, float(z) + 1.0) * TILE, Vector2(TILE * 4.0, TILE * 2.0), 12)
+						boat_sprite = _add_sprite(assets.props["boat"], Vector2(float(x) + 2.0, float(z) + 1.0) * TILE, Vector2(TILE * 4.0, TILE * 2.0), 12)
 				"T", "K", "L", "F", "U", "O":
 					if x == 0 or line[x - 1] != mark:
 						var end := x + 1
@@ -699,6 +702,10 @@ func update_dynamic(next: Dictionary) -> void:
 			tunnel_entry_node.hide()
 		if tunnel_exit_node:
 			tunnel_exit_node.hide()
+		if boat_hull_label:
+			boat_hull_label.hide()
+		if boat_test_node:
+			boat_test_node.hide()
 		return
 
 	var routine: Dictionary = next.get("routine", {})
@@ -823,6 +830,8 @@ func update_dynamic(next: Dictionary) -> void:
 	# Update Tunnel Entry & Coastal Exit visuals
 	if next.has("tunnel"):
 		_update_tunnel_nodes(next["tunnel"])
+	if next.has("boat"):
+		_update_boat_nodes(next["boat"])
 
 
 func _update_tunnel_nodes(tunnel: Dictionary) -> void:
@@ -859,26 +868,36 @@ func _update_tunnel_nodes(tunnel: Dictionary) -> void:
 		add_child(tunnel_exit_node)
 
 	var is_open := bool(tunnel.get("open", false))
+	var is_covered := bool(tunnel.get("covered", false))
 	var stage := int(tunnel.get("stage", 0))
 	var stages := int(tunnel.get("stages", 3))
 	tunnel_entry_node.position = world_position(tunnel.entry)
 	var esp: Sprite2D = tunnel_entry_node.get_node("Sprite")
 	var elbl: Label = tunnel_entry_node.get_node("Tag")
-	if is_open:
+	if is_covered:
+		esp.texture = assets.props["rug_red"]
+		esp.scale = Vector2(0.74, 0.74)
+		elbl.text = "RUG COVERED [T]"
+		elbl.modulate = Color("8ef0c8")
+	elif is_open:
 		esp.texture = assets.props["tunnel_open"]
-		elbl.text = "TUNNEL OPEN [E]"
+		esp.scale = Vector2(0.82, 0.82)
+		elbl.text = "TUNNEL OPEN [E] · [T] COVER"
 		elbl.modulate = Color("6ef5b8")
 	elif stage == 0:
 		esp.texture = assets.props["tunnel_mark"]
+		esp.scale = Vector2(0.82, 0.82)
 		elbl.text = "DIG SPOT (0/%d)" % stages
 		elbl.modulate = Color("d9ceb8")
 	elif stage == 1:
 		esp.texture = assets.props["tunnel_stage1"]
-		elbl.text = "TUNNEL (%d/%d)" % [stage, stages]
+		esp.scale = Vector2(0.82, 0.82)
+		elbl.text = "EXPOSED (%d/%d) · [T] COVER" % [stage, stages]
 		elbl.modulate = Color("f2d06b")
 	else:
 		esp.texture = assets.props["tunnel_stage2"]
-		elbl.text = "TUNNEL (%d/%d)" % [stage, stages]
+		esp.scale = Vector2(0.82, 0.82)
+		elbl.text = "EXPOSED (%d/%d) · [T] COVER" % [stage, stages]
 		elbl.modulate = Color("ffa85c")
 	tunnel_entry_node.show()
 
@@ -894,6 +913,73 @@ func _update_tunnel_nodes(tunnel: Dictionary) -> void:
 		xsp.texture = assets.props["tunnel_exit_closed"]
 		xlbl.text = ""
 	tunnel_exit_node.show()
+
+
+func _update_boat_nodes(boat: Dictionary) -> void:
+	var repaired := bool(boat.get("repaired", false))
+	var delivered := bool(boat.get("timber_delivered", false))
+	var slot := int(boat.get("slot", 0))
+	var test_res := str(boat.get("test_result", ""))
+	var boarded: Array = boat.get("boarded", [])
+
+	if boat_sprite:
+		boat_sprite.texture = assets.props["boat_repaired"] if repaired else assets.props["boat"]
+
+	if not boat_hull_label:
+		boat_hull_label = Label.new()
+		boat_hull_label.add_theme_font_size_override("font_size", 12)
+		boat_hull_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		boat_hull_label.size = Vector2(220.0, 22.0)
+		boat_hull_label.z_index = 22
+		add_child(boat_hull_label)
+	var hull_pos := world_position(boat.hull_station)
+	boat_hull_label.position = hull_pos + Vector2(-70.0, -52.0)
+	if repaired:
+		boat_hull_label.text = "BOARD BOAT [E] (%d/2)" % boarded.size()
+		boat_hull_label.modulate = Color("6ef5b8")
+	elif delivered:
+		boat_hull_label.text = "ALIGN PLANK [E] (Slot %s)" % (str(slot) if slot > 0 else "-")
+		boat_hull_label.modulate = Color("ffe082")
+	else:
+		boat_hull_label.text = "DAMAGED BOAT · BRING TIMBER"
+		boat_hull_label.modulate = Color("f0a875")
+	boat_hull_label.show()
+
+	if not boat_test_node:
+		boat_test_node = Node2D.new()
+		boat_test_node.z_index = 14
+		var sp := Sprite2D.new()
+		sp.texture = assets.props["dock_lever"]
+		sp.scale = Vector2(0.85, 0.85)
+		boat_test_node.add_child(sp)
+		var lbl := Label.new()
+		lbl.name = "Tag"
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.size = Vector2(180.0, 20.0)
+		lbl.position = Vector2(-90.0, 22.0)
+		boat_test_node.add_child(lbl)
+		add_child(boat_test_node)
+
+	boat_test_node.position = world_position(boat.test_station)
+	var tlbl: Label = boat_test_node.get_node("Tag")
+	if repaired:
+		tlbl.text = "HULL TEST: OK!"
+		tlbl.modulate = Color("6ef5b8")
+	elif delivered:
+		if test_res == "too_bow":
+			tlbl.text = "TEST [E] · SHIFT STERN ->"
+			tlbl.modulate = Color("ff8c5a")
+		elif test_res == "too_stern":
+			tlbl.text = "TEST [E] · <- SHIFT BOW"
+			tlbl.modulate = Color("ff8c5a")
+		else:
+			tlbl.text = "DOCK TEST LEVER [E]"
+			tlbl.modulate = Color("ffe082")
+	else:
+		tlbl.text = "TEST LEVER"
+		tlbl.modulate = Color("9ab2bd")
+	boat_test_node.show()
 
 
 func _draw_dynamic_overlay(canvas: Node2D) -> void:
@@ -992,6 +1078,16 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 			var pulse := 0.16 + 0.07 * sin(anim_time * 4.0)
 			canvas.draw_circle(exit_pos, r_px, Color(0.28, 0.92, 0.62, pulse if ready_count > 0 else 0.10))
 			canvas.draw_arc(exit_pos, r_px, 0.0, TAU, 36, Color(0.42, 0.96, 0.72, 0.90), 3.0)
+
+	# 7. Repaired boat ready glow ring
+	if dynamic_state.has("boat"):
+		var boat: Dictionary = dynamic_state["boat"]
+		if bool(boat.get("repaired", false)):
+			var bpos := world_position(boat.board_pos)
+			var boarded_count: int = (boat.get("boarded", []) as Array).size()
+			var pulse2 := 0.16 + 0.07 * sin(anim_time * 4.0)
+			canvas.draw_circle(bpos, 2.0 * TILE, Color(0.28, 0.92, 0.62, pulse2 if boarded_count > 0 else 0.10))
+			canvas.draw_arc(bpos, 2.0 * TILE, 0.0, TAU, 36, Color(0.42, 0.96, 0.72, 0.90), 3.0)
 
 
 func world_position(coords: Array) -> Vector2:

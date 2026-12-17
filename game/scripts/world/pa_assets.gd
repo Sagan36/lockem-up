@@ -343,6 +343,8 @@ func _build_props() -> void:
 	props["watchtower"] = _make_watchtower()
 	props["pine_tree"] = _make_pine_tree()
 	props["boat"] = _make_boat()
+	props["boat_repaired"] = _make_boat_repaired()
+	props["dock_lever"] = _make_dock_lever()
 	props["panel_idle"] = _make_panel(Color("4c788a"))
 	props["panel_active"] = _make_panel(Color("f2cc5a"))
 	props["panel_error"] = _make_panel(Color("e8564a"))
@@ -642,9 +644,34 @@ func _make_boat() -> ImageTexture:
 	_fill_ellipse(img, 98, 52, 86, 38, Color(0, 0, 0, 0.25))
 	_fill_ellipse(img, 96, 48, 86, 38, Color("6b4a32"), INK, 3.5)
 	_fill_ellipse(img, 96, 48, 74, 28, Color("99704d"), INK, 2.2)
+	# Dark hull breach showing damage before timber repair
+	_fill_ellipse(img, 96, 48, 16, 11, Color("261d17"), INK, 2.0)
 	for bx in [62.0, 126.0]:
 		_fill_rrect(img, bx - 9, 20, 18, 56, 2, Color("b88d63"), INK, 2.0)
 	_draw_seg(img, Vector2(46, 30), Vector2(142, 66), 5.0, Color("d4b587"))
+	return _tex(img)
+
+
+func _make_boat_repaired() -> ImageTexture:
+	var img := Image.create_empty(192, 96, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	_fill_ellipse(img, 98, 52, 86, 38, Color(0, 0, 0, 0.28))
+	_fill_ellipse(img, 96, 48, 86, 38, Color("7d5536"), INK, 3.5)
+	_fill_ellipse(img, 96, 48, 74, 28, Color("b5875c"), INK, 2.2)
+	# Fresh golden repaired timber patch in center hull
+	_fill_rrect(img, 74, 34, 44, 28, 3, Color("e3b464"), INK, 2.2)
+	for bx in [62.0, 126.0]:
+		_fill_rrect(img, bx - 9, 20, 18, 56, 2, Color("d1a574"), INK, 2.0)
+	_draw_seg(img, Vector2(44, 28), Vector2(144, 68), 5.0, Color("f0d29c"))
+	return _tex(img)
+
+
+func _make_dock_lever() -> ImageTexture:
+	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	_fill_rrect(img, 8, 10, 32, 28, 4, Color("485963"), INK, 2.6)
+	_fill_rect(img, 20, 14, 8, 20, Color("20282e"))
+	_fill_circle(img, 24, 18, 6.5, Color("f2c44e"), INK, 2.2)
 	return _tex(img)
 
 

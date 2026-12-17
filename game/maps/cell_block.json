@@ -226,6 +226,20 @@
     "required_item": "metal_spoon",
     "stages": 3
   },
+  "boat": {
+    "hull_station": [24.3, 64.5],
+    "test_station": [22.0, 66.2],
+    "board_pos": [25.6, 65.0],
+    "required_item": "boat_timber",
+    "positions": 3
+  },
+  "lockpicks": {
+    "library_shortcut": {
+      "door_mark": "J",
+      "required_item": "service_key",
+      "pins": 3
+    }
+  },
   "acoustics": {
     "wall": 0.3,
     "bars": 0.85,

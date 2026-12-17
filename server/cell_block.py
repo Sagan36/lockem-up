@@ -149,6 +149,15 @@ def validate_map(data):
             pos = tunnel[key]
             if not free(pos) or floor_cell(pos) not in connected:
                 raise ValueError(f"Invalid or disconnected tunnel {key}")
+    boat = data.get("boat")
+    if boat is not None:
+        for key in ("hull_station", "test_station"):
+            pos = boat[key]
+            if not free(pos) or floor_cell(pos) not in connected:
+                raise ValueError(f"Invalid or disconnected boat {key}")
+    for door_id, lp in data.get("lockpicks", {}).items():
+        if lp.get("door_mark") not in doors or doors[lp["door_mark"]]["id"] != door_id:
+            raise ValueError(f"Invalid lockpick door {door_id}")
 
 
 class Guard:
@@ -219,6 +228,22 @@ class CellBlockSession:
             "required_item": str(tunnel_spec["required_item"]),
             "stages": int(tunnel_spec.get("stages", 3)),
         } if tunnel_spec else None
+        boat_spec = self._map_data.get("boat")
+        self.boat = {
+            "hull_station": tuple(float(v) for v in boat_spec["hull_station"]),
+            "test_station": tuple(float(v) for v in boat_spec["test_station"]),
+            "board_pos": tuple(float(v) for v in boat_spec["board_pos"]),
+            "required_item": str(boat_spec["required_item"]),
+            "positions": int(boat_spec.get("positions", 3)),
+        } if boat_spec else None
+        self.lockpicks = {}
+        for door_id, lp in self._map_data.get("lockpicks", {}).items():
+            self.lockpicks[door_id] = {
+                "door_id": door_id,
+                "door_mark": str(lp["door_mark"]),
+                "required_item": str(lp["required_item"]),
+                "pins": int(lp.get("pins", 3)),
+            }
         self.reset_match()
 
     def reset_match(self):
@@ -240,11 +265,27 @@ class CellBlockSession:
         self.tunnel_stage = 0
         self.tunnel_stage_progress = 0.0
         self.tunnel_open = False
+        self.tunnel_covered = False
         self.tunnel_digger = ""
         self.tunnel_mode = ""
         self.tunnel_noise_cd = 0
         self.tunnel_traversed = set()
         self.tunnel_ready = []
+
+        # Boat escape route state.
+        self.boat_timber_delivered = False
+        self.boat_target_slot = random.randint(1, self.boat["positions"]) if self.boat else 2
+        self.boat_slot = 0
+        self.boat_test_result = ""
+        self.boat_repaired = False
+        self.boat_boarded = set()
+
+        # Unified real-time minigame state per player + lockpick pin targets.
+        self.minigames = {role: None for role in ROLES}
+        self.lockpick_targets = {
+            door_id: [round(random.uniform(0.28, 0.80), 2) for _ in range(spec["pins"])]
+            for door_id, spec in self.lockpicks.items()
+        }
 
         # Tier 1 player state extensions.
         self.crouching = {role: False for role in ROLES}
@@ -565,6 +606,118 @@ class CellBlockSession:
     def near_tunnel_exit(self, role):
         return bool(self.tunnel) and math.dist(self.players[role].pos, self.tunnel["exit"]) <= REACH
 
+    def near_boat_hull(self, role):
+        return bool(self.boat) and math.dist(self.players[role].pos, self.boat["hull_station"]) <= REACH
+
+    def near_boat_test(self, role):
+        return bool(self.boat) and math.dist(self.players[role].pos, self.boat["test_station"]) <= REACH
+
+    def near_lockpick_door(self, role):
+        mark = self.near_access(self.players[role].pos)
+        if not mark:
+            return None
+        door_id = self.doors[mark]["id"]
+        if door_id in self.lockpicks and door_id not in self.open_doors:
+            return self.lockpicks[door_id]
+        return None
+
+    def open_minigame(self, role, kind, station_id, payload):
+        self.players[role].signal_menu = False
+        self.reading.pop(role, None)
+        self.minigames[role] = {"kind": kind, "station_id": station_id, **payload}
+
+    def cancel_minigame(self, role, feedback=""):
+        if self.minigames[role] is not None:
+            self.minigames[role] = None
+            if feedback:
+                self.players[role].feedback = feedback
+
+    def _attempt_lockpick_pin(self, role, mg):
+        idx = mg["pin"]
+        target = mg["targets"][idx]
+        if abs(mg["height"] - target) <= 0.11:
+            mg["pin"] += 1
+            mg["height"] = 0.0
+            mg["vel_dir"] = 1
+            mg["sweet"] = False
+            if mg["pin"] >= len(mg["targets"]):
+                door_id = mg["door_id"]
+                self.open_doors.add(door_id)
+                self.minigames[role] = None
+                for p in self.players.values():
+                    p.feedback = f"Unlocked {mg['door_name']}!"
+            else:
+                mg["feedback"] = f"Click! Pin {mg['pin']}/{len(mg['targets'])} set"
+        else:
+            mg["height"] = 0.0
+            mg["vel_dir"] = 1
+            mg["sweet"] = False
+            mg["feedback"] = "Slip! Too loud — hold E and release in the green zone"
+            self.emit_noise(self.players[role].pos, 4.8, "lockpick_slip", maskable=True)
+
+    def update_minigames(self, inputs):
+        for role in ROLES:
+            mg = self.minigames[role]
+            if not mg:
+                continue
+            if self.is_being_frisked(role):
+                self.cancel_minigame(role, "Interrupted by guard")
+                continue
+            held = inputs.get(role, {}).get("held", ())
+            if mg["kind"] == "lockpick":
+                if mg["door_id"] in self.open_doors:
+                    self.cancel_minigame(role)
+                    continue
+                if "use" in held:
+                    mg["pushing"] = True
+                    mg["height"] += mg["vel_dir"] * 0.78 / HZ
+                    if mg["height"] >= 0.96:
+                        mg["height"] = 0.96
+                        mg["vel_dir"] = -1
+                    elif mg["height"] <= 0.04:
+                        mg["height"] = 0.04
+                        mg["vel_dir"] = 1
+                    target = mg["targets"][mg["pin"]]
+                    mg["sweet"] = abs(mg["height"] - target) <= 0.11
+                elif mg["pushing"]:
+                    mg["pushing"] = False
+                    self._attempt_lockpick_pin(role, mg)
+            elif mg["kind"] == "boat_hull":
+                if self.boat_repaired or not self.near_boat_hull(role):
+                    self.cancel_minigame(role)
+                    continue
+                mg["selected"] = self.boat_slot
+                mg["last_test"] = self.boat_test_result
+
+    def minigame_view(self, role):
+        mg = self.minigames[role]
+        if not mg:
+            return {}
+        if mg["kind"] == "lockpick":
+            return {
+                "kind": "lockpick",
+                "title": f"LOCKPICK · {mg['door_name'].upper()}",
+                "pins": len(mg["targets"]),
+                "pin": mg["pin"],
+                "targets": mg["targets"],
+                "height": round(mg["height"], 3),
+                "pushing": mg["pushing"],
+                "sweet": mg["sweet"],
+                "feedback": mg["feedback"],
+                "hint": "Hold E to lift pin · Release E (or press 1) in GREEN zone · Move / G to cancel",
+            }
+        if mg["kind"] == "boat_hull":
+            return {
+                "kind": "boat_hull",
+                "title": "BOAT REPAIR · HULL ALIGNMENT",
+                "positions": mg["positions"],
+                "selected": self.boat_slot,
+                "last_test": self.boat_test_result,
+                "feedback": mg.get("feedback", ""),
+                "hint": "Press 1 (Bow) · 2 (Midship) · 3 (Stern) · Partner triggers Dock Test Lever · Move / G to close",
+            }
+        return {}
+
     def _sync_carried_positions(self, role):
         pos = self.players[role].pos
         for item_id in self.inventory[role]:
@@ -587,6 +740,13 @@ class CellBlockSession:
         want_crouch = "crouch" in keys and not self.bulky[role]
         self.crouching[role] = want_crouch
         if dx or dz:
+            if self.minigames[role] is not None:
+                self.cancel_minigame(role, "Stepped away from station")
+            if role in self.boat_boarded and self.boat:
+                self.boat_boarded.discard(role)
+                player.x, player.z = self.boat["hull_station"]
+                self._sync_carried_positions(role)
+                player.feedback = "Disembarked from boat"
             self.focus_ticks[role] = 0
             factor = BULKY_FACTOR if self.bulky[role] else (CROUCH_FACTOR if want_crouch else 1.0)
             distance = (SPEED * factor) / HZ / math.hypot(dx, dz)
@@ -611,10 +771,33 @@ class CellBlockSession:
         player = self.players[role]
         if self.is_being_frisked(role):
             return
+        mg = self.minigames[role]
+        if mg is not None:
+            if action == "drop":
+                self.cancel_minigame(role, "Cancelled")
+                return
+            if mg["kind"] == "lockpick" and action == "Triangle":
+                self._attempt_lockpick_pin(role, mg)
+                return
+            if mg["kind"] == "boat_hull" and action in SYMBOLS:
+                slot = SYMBOLS.index(action) + 1
+                if slot <= self.boat["positions"]:
+                    self.boat_slot = slot
+                    self.boat_test_result = "pending"
+                    mg["selected"] = slot
+                    mg["feedback"] = f"Plank fitted in Slot {slot} · partner test at Dock Lever!"
+                    other = SMUG if role == NAV else NAV
+                    self.players[other].feedback = f"{role} fitted plank in Slot {slot} · press E at Dock Test Lever"
+                return
+            if action == "use":
+                return
+
         if action == "use":
             self.act_use(role)
         elif action == "drop":
             self.act_drop(role, sight)
+        elif action == "cover":
+            self.act_cover(role)
         elif action == "map" and role == NAV:
             self.tattoo_open = not self.tattoo_open
         elif action == "signal":
@@ -638,14 +821,34 @@ class CellBlockSession:
             else:
                 self.panel = "error"
 
+    def act_cover(self, role):
+        player = self.players[role]
+        if self.tunnel and self.near_tunnel_entry(role) and (self.tunnel_stage >= 1 or self.tunnel_open):
+            self.tunnel_covered = not self.tunnel_covered
+            if self.tunnel_covered:
+                self.tunnel_digger = ""
+                self.tunnel_mode = ""
+                player.feedback = "Covered tunnel with cell rug (hidden from guards)"
+            else:
+                player.feedback = "Pulled rug back from tunnel"
+
     def act_use(self, role):
         player = self.players[role]
+        other = SMUG if role == NAV else NAV
+        if role in self.boat_boarded and self.boat:
+            self.boat_boarded.discard(role)
+            player.x, player.z = self.boat["hull_station"]
+            self._sync_carried_positions(role)
+            player.feedback = "Disembarked from boat"
+            return
         if self.near_starting_door(role):
             self.open_doors.add(self.doors[self.starting_doors[role]]["id"])
             return
         if self.tunnel and self.tunnel_open:
-            other = SMUG if role == NAV else NAV
             if self.near_tunnel_entry(role):
+                if self.tunnel_covered:
+                    player.feedback = "Press T to pull the rug back first"
+                    return
                 player.x, player.z = self.tunnel["exit"]
                 self._sync_carried_positions(role)
                 self.tunnel_traversed.add(role)
@@ -658,6 +861,64 @@ class CellBlockSession:
                 self.tunnel_traversed.discard(role)
                 player.feedback = "Returned to the cell via tunnel"
                 return
+        if self.boat:
+            if self.near_boat_hull(role):
+                if self.boat_repaired:
+                    self.boat_boarded.add(role)
+                    seat_dx = -0.35 if role == NAV else 0.45
+                    player.x = self.boat["board_pos"][0] + seat_dx
+                    player.z = self.boat["board_pos"][1]
+                    self._sync_carried_positions(role)
+                    if len(self.boat_boarded) == len(ROLES):
+                        self.mode = "won"
+                        self.victory = {
+                            "route": "boat",
+                            "route_name": "Abandoned Boat",
+                            "elapsed": round(self.ticks / HZ, 1),
+                            "captures": self.captures,
+                            "stages": 1,
+                        }
+                    else:
+                        player.feedback = "On board the boat · waiting for your partner (1/2) · E to disembark"
+                        self.players[other].feedback = f"{role} boarded the repaired boat!"
+                    return
+                if not self.boat_timber_delivered and self.has_item(role, self.boat["required_item"]):
+                    self.consume_item(role, self.boat["required_item"])
+                    self.boat_timber_delivered = True
+                    for p in self.players.values():
+                        p.feedback = "Boat Timber delivered (saved)! Press E at boat to align plank & partner test at Dock Lever"
+                    return
+                if self.boat_timber_delivered:
+                    self.open_minigame(role, "boat_hull", "boat", {
+                        "positions": self.boat["positions"],
+                        "selected": self.boat_slot,
+                        "last_test": self.boat_test_result,
+                        "feedback": "Choose slot 1, 2 or 3 for the timber plank",
+                    })
+                    return
+            if self.near_boat_test(role) and self.boat_timber_delivered and not self.boat_repaired:
+                if self.boat_slot == 0:
+                    self.boat_test_result = "no_plank"
+                    player.feedback = "No plank fitted yet · partner must align plank (1-3) at the boat"
+                elif self.boat_slot == self.boat_target_slot:
+                    self.boat_repaired = True
+                    self.boat_test_result = "ok"
+                    for r in ROLES:
+                        if self.minigames[r] and self.minigames[r]["kind"] == "boat_hull":
+                            self.minigames[r] = None
+                    for p in self.players.values():
+                        p.feedback = "Boat repaired! Both players press E at the boat to board and escape!"
+                elif self.boat_slot < self.boat_target_slot:
+                    self.boat_test_result = "too_bow"
+                    self.emit_noise(self.boat["test_station"], 5.2, "boat_test", maskable=True)
+                    for p in self.players.values():
+                        p.feedback = "Test failed: leak aft — shift plank STERN (higher slot #)"
+                else:
+                    self.boat_test_result = "too_stern"
+                    self.emit_noise(self.boat["test_station"], 5.2, "boat_test", maskable=True)
+                    for p in self.players.values():
+                        p.feedback = "Test failed: leak forward — shift plank BOW (lower slot #)"
+                return
         if role == SMUG and self.near_panel() and self.panel != "accepted":
             if not player.received:
                 player.feedback = "Receive a signal before using the panel"
@@ -667,6 +928,24 @@ class CellBlockSession:
             player.feedback = ""
             return
         if self.reunited:
+            lp = self.near_lockpick_door(role)
+            if lp:
+                if self.has_item(role, lp["required_item"]):
+                    door_name = self.doors[lp["door_mark"]]["name"]
+                    self.open_minigame(role, "lockpick", lp["door_id"], {
+                        "door_id": lp["door_id"],
+                        "door_name": door_name,
+                        "targets": list(self.lockpick_targets[lp["door_id"]]),
+                        "pin": 0,
+                        "height": 0.0,
+                        "vel_dir": 1,
+                        "pushing": False,
+                        "sweet": False,
+                        "feedback": "Hold E to lift pin into the green sweet spot, then release",
+                    })
+                else:
+                    player.feedback = "Locked · bring the Service Key from Security"
+                return
             mark = self.near_access(player.pos)
             if mark and self.doors[mark]["access"] == "manual" and self.closed(mark):
                 self.open_doors.add(self.doors[mark]["id"])
@@ -855,6 +1134,9 @@ class CellBlockSession:
         self.tunnel_noise_cd = 0
         self.tunnel_traversed.clear()
         self.tunnel_ready = []
+        self.boat_boarded.clear()
+        for role in ROLES:
+            self.minigames[role] = None
         for guard in self.guards:
             guard.reset()
         self.noises.clear()
@@ -918,6 +1200,16 @@ class CellBlockSession:
                     guard.state = "investigating"
                 elif guard.suspicion >= 0.35:
                     guard.state = "curious"
+            elif (self.tunnel and (self.tunnel_stage >= 1 or self.tunnel_open)
+                    and not self.tunnel_covered and self.guard_sees(guard, self.tunnel["entry"])):
+                guard.face(*self.tunnel["entry"])
+                guard.target = self.tunnel["entry"]
+                guard.target_role = ""
+                guard.state = "investigating"
+                guard.suspicion = max(guard.suspicion, 0.78)
+                guard.alert_ticks = int(4.0 * HZ)
+                for p in self.players.values():
+                    p.feedback = f"{guard.name} spotted the uncovered tunnel! Cover it with T!"
             else:
                 guard.suspicion = max(0.0, guard.suspicion - 0.28 / HZ)
                 if guard.alert_ticks > 0:
@@ -931,6 +1223,10 @@ class CellBlockSession:
                 continue
             if guard.state == "investigating" and guard.target is not None:
                 reached = self.move_guard_toward(guard, guard.target[0], guard.target[1], speed_mult=1.2)
+                if (not guard.target_role and self.tunnel and (self.tunnel_stage >= 1 or self.tunnel_open)
+                        and not self.tunnel_covered and math.dist(guard.pos, self.tunnel["entry"]) <= 1.25):
+                    self.capture("exposed tunnel discovered")
+                    return
                 if guard.target_role:
                     tpos = self.players[guard.target_role].pos
                     if math.dist(guard.pos, tpos) <= 1.25:
@@ -983,12 +1279,18 @@ class CellBlockSession:
                 }
             return
 
+        if self.tunnel_covered:
+            self.tunnel_digger = ""
+            self.tunnel_mode = ""
+            return
+
         req = self.tunnel["required_item"]
         candidates = []
         order = [self.tunnel_digger] + [r for r in ROLES if r != self.tunnel_digger] if self.tunnel_digger else list(ROLES)
         for role in order:
             held = inputs.get(role, {}).get("held", ())
             if ("use" in held and not self.is_being_frisked(role)
+                    and self.minigames[role] is None
                     and not self.bulky[role] and self.near_tunnel_entry(role)
                     and self.has_item(role, req)):
                 candidates.append((role, "quiet" if "crouch" in held else "fast"))
@@ -1027,10 +1329,17 @@ class CellBlockSession:
     # --- Main Simulation Tick ---
 
     def tick(self, inputs):
-        if inputs.get("menu") == "restart":
+        menu = inputs.get("menu", "")
+        if menu == "restart":
             self.reset_match()
             return
-        if self.mode == "won":
+        if menu == "pause" and self.mode == "play":
+            self.mode = "paused"
+            return
+        if menu == "play" and self.mode == "paused":
+            self.mode = "play"
+            return
+        if self.mode in ("won", "paused"):
             return
 
         self.ticks += 1
@@ -1064,6 +1373,8 @@ class CellBlockSession:
             for action in inputs.get(role, {}).get("press", ()):
                 self.act(role, action, sight)
 
+        self.update_minigames(inputs)
+
         if not self.reunited and all(self.tile_at(p.pos) == "m" for p in self.players.values()):
             self.reunited = True
             self.open_doors.add("Y")
@@ -1078,22 +1389,48 @@ class CellBlockSession:
     def context_prompt(self, role, phase):
         if self.is_being_frisked(role):
             return "Hold still · guard frisking"
+        if self.minigames[role] is not None:
+            return ""
+        if role in self.boat_boarded:
+            return f"On board boat ({len(self.boat_boarded)}/2) · E or move to disembark"
         if self.near_starting_door(role):
             return "E   Open cell door"
         if self.tunnel:
             if self.tunnel_open:
                 if self.near_tunnel_entry(role):
-                    return "E   Crawl through tunnel to coast"
+                    if self.tunnel_covered:
+                        return "T   Pull rug back to use tunnel"
+                    return "E   Crawl to coast  ·  T   Cover hole with rug"
                 if self.near_tunnel_exit(role):
                     return f"E   Crawl back to cell  ·  Coastal exit ({len(self.tunnel_ready)}/2)"
             elif self.near_tunnel_entry(role):
+                if self.tunnel_covered:
+                    return f"T   Pull rug back ({self.tunnel_stage}/{self.tunnel['stages']} hidden)"
                 if self.tunnel_digger == role:
                     pct = int(self.tunnel_stage_progress * 100)
                     pace = "QUIET" if self.tunnel_mode == "quiet" else "FAST · LOUD"
                     return f"Digging tunnel ({self.tunnel_stage}/{self.tunnel['stages']} · {pct}% · {pace})"
+                cover_hint = "  ·  T   Cover with rug" if self.tunnel_stage >= 1 else ""
                 if self.has_item(role, self.tunnel["required_item"]):
-                    return f"Hold E   Dig fast (loud)  ·  Hold Q+E   Dig quiet ({self.tunnel_stage}/{self.tunnel['stages']})"
-                return f"Tunnel spot ({self.tunnel_stage}/{self.tunnel['stages']}) · bring Metal Spoon from Canteen"
+                    return f"Hold E   Dig fast  ·  Q+E   Dig quiet ({self.tunnel_stage}/{self.tunnel['stages']}){cover_hint}"
+                return f"Tunnel spot ({self.tunnel_stage}/{self.tunnel['stages']}) · bring Metal Spoon{cover_hint}"
+        if self.boat:
+            if self.near_boat_hull(role):
+                if self.boat_repaired:
+                    return f"E   Board repaired boat ({len(self.boat_boarded)}/2)"
+                if not self.boat_timber_delivered:
+                    if self.has_item(role, self.boat["required_item"]):
+                        return "E   Deliver Boat Timber to dock (safe checkpoint)"
+                    return "Boat damaged · bring Boat Timber from Storage"
+                return f"E   Align timber plank (Slot {self.boat_slot or '-'})"
+            if self.near_boat_test(role) and self.boat_timber_delivered and not self.boat_repaired:
+                return "E   Pull Dock Support Test Lever"
+        if self.reunited:
+            lp = self.near_lockpick_door(role)
+            if lp:
+                if self.has_item(role, lp["required_item"]):
+                    return f"E   Pick lock on {self.doors[lp['door_mark']]['name']} (Service Key)"
+                return f"{self.doors[lp['door_mark']]['name']} · Locked (needs Service Key)"
         if role == SMUG and self.near_panel() and self.panel != "accepted":
             return "E   Open panel"
         pt = self.nearest_pass_through(role)
@@ -1278,10 +1615,26 @@ class CellBlockSession:
                 "stages": self.tunnel["stages"],
                 "progress": round(self.tunnel_stage_progress, 3),
                 "open": self.tunnel_open,
+                "covered": self.tunnel_covered,
                 "digging": bool(self.tunnel_digger),
                 "digger": self.tunnel_digger,
                 "mode": self.tunnel_mode,
                 "ready": list(self.tunnel_ready),
             }
+        if self.boat:
+            result["boat"] = {
+                "hull_station": self.boat["hull_station"],
+                "test_station": self.boat["test_station"],
+                "board_pos": self.boat["board_pos"],
+                "timber_delivered": self.boat_timber_delivered,
+                "slot": self.boat_slot,
+                "positions": self.boat["positions"],
+                "test_result": self.boat_test_result,
+                "repaired": self.boat_repaired,
+                "boarded": sorted(self.boat_boarded),
+            }
+        mg_view = self.minigame_view(role)
+        if mg_view:
+            result["minigame"] = mg_view
         result["partner"] = self.players[SMUG if role == NAV else NAV].pos
         return result

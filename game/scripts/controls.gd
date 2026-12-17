@@ -9,7 +9,7 @@ const LAYOUT := {
 	NAV: {
 		KEY_A: "left", KEY_D: "right", KEY_W: "up", KEY_S: "down",
 		KEY_CTRL: "crouch", KEY_Q: "crouch", KEY_V: "noise", KEY_E: "use",
-		KEY_F: "focus", KEY_G: "drop",
+		KEY_F: "focus", KEY_G: "drop", KEY_T: "cover",
 		KEY_C: "signal", KEY_M: "map", KEY_1: "Triangle", KEY_2: "Circle",
 		KEY_3: "Square", KEY_4: "NOW",
 	},
