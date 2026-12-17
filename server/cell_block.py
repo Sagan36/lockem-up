@@ -48,6 +48,14 @@ STRENGTH_DIG_MULT = 1.40
 TRAY_ALIBI_TICKS = int(45.0 * HZ)
 POOL_FAVOR_CD_TICKS = int(20.0 * HZ)
 CAFETERIA_OPTIONS = ("Green Salad", "Hearty Stew", "Mashed Potatoes")
+HEAT_LABELS = {1: "CALM", 2: "SUSPICIOUS", 3: "ALERT", 4: "HIGH ALERT", 5: "SHAKEDOWN"}
+RADIO_CALL_TICKS = int(2.0 * HZ)
+RADIO_CD_TICKS = int(16.0 * HZ)
+BLACKOUT_FOV_DEG = 52.0
+BLACKOUT_FOV_COS = math.cos(math.radians(BLACKOUT_FOV_DEG * 0.5))
+VOICE_RANGE_2D = 12.0
+VOICE_NOISE_RADIUS = 7.2
+VOICE_NOISE_CD_TICKS = int(0.65 * HZ)
 
 
 class Point(NamedTuple):
@@ -178,6 +186,13 @@ def validate_map(data):
             pos = npc[key]
             if not free(pos):
                 raise ValueError(f"Invalid NPC {npc['id']} {key} position")
+    ps = data.get("power_station")
+    if ps is not None:
+        if not free(ps["position"]) or floor_cell(ps["position"]) not in connected:
+            raise ValueError("Invalid or disconnected power_station")
+    for cam in data.get("cameras", ()):
+        if not free(cam["position"]):
+            raise ValueError(f"Invalid camera {cam['id']} position")
 
 
 class Guard:
@@ -209,6 +224,8 @@ class Guard:
         self.alert_ticks = 0
         self.frisk_role = ""
         self.frisk_ticks = 0
+        self.radio_ticks = 0
+        self.radio_cd = 0
 
     @property
     def pos(self):
@@ -240,6 +257,34 @@ class NPC:
         self.state = "idle"
         self.path = []
         self.goal_cell = None
+
+    @property
+    def pos(self):
+        return (self.x, self.z)
+
+
+class CameraUnit:
+    def __init__(self, spec, index):
+        self.id = spec["id"]
+        self.name = spec["name"]
+        self.kind = spec.get("kind", "cctv")
+        self.x, self.z = float(spec["position"][0]), float(spec["position"][1])
+        self.base_rad = math.radians(float(spec["base_angle"]))
+        self.sweep_rad = math.radians(float(spec["sweep_deg"]))
+        self.range = float(spec["range"])
+        self.fov_deg = float(spec["fov_deg"])
+        self.fov_cos = math.cos(math.radians(self.fov_deg * 0.5))
+        self.speed = float(spec["speed"])
+        self.phase_offset = index * 1.7
+        self.reset()
+
+    def reset(self):
+        self.angle_rad = self.base_rad
+        self.dir_x = math.cos(self.angle_rad)
+        self.dir_z = math.sin(self.angle_rad)
+        self.alert = 0.0
+        self.alarm_cd = 0
+        self.spotted_role = ""
 
     @property
     def pos(self):
@@ -304,6 +349,13 @@ class CellBlockSession:
             "duration_ticks": int(float(brawl_spec.get("duration", 14.0)) * HZ),
             "cooldown_ticks": int(float(brawl_spec.get("cooldown", 28.0)) * HZ),
         } if brawl_spec else None
+        ps_spec = self._map_data.get("power_station")
+        self.power_station = {
+            "name": str(ps_spec["name"]),
+            "position": tuple(float(v) for v in ps_spec["position"]),
+            "blackout_ticks": int(float(ps_spec.get("blackout_duration", 25.0)) * HZ),
+            "cooldown_ticks": int(float(ps_spec.get("cooldown", 42.0)) * HZ),
+        } if ps_spec else None
         self._path_cache = {}
         self.reset_match()
 
@@ -359,6 +411,9 @@ class CellBlockSession:
         self.tray_cover_ticks = {role: 0 for role in ROLES}
         self.favors = {role: 0 for role in ROLES}
         self.pool_cd = {role: 0 for role in ROLES}
+        self.speaking = {role: False for role in ROLES}
+        self.voice_noise_cd = {role: 0 for role in ROLES}
+        self.events = deque(maxlen=5)
 
         # Living Prison: 18 NPCs & Canteen Brawl event state.
         self.npcs = [NPC(spec, i) for i, spec in enumerate(data.get("npcs", ()))]
@@ -368,6 +423,14 @@ class CellBlockSession:
         self.brawl_noise_cd = 0
         self.brawl_cycle_triggered = -1
         self.brawl_seed_offset = random.randint(int(48 * HZ), int(58 * HZ))
+
+        # Systemic Security: CCTV, Coastal Spotlight, Blackout, Prison Heat (1-5) & Radio.
+        self.cameras = [CameraUnit(spec, i) for i, spec in enumerate(data.get("cameras", ()))]
+        self.heat = 0.0
+        self.blackout_ticks = 0
+        self.power_cd_ticks = 0
+        self.camera_alarms = 0
+        self.radio_dispatches = 0
 
         # Tier 1 world entities.
         self.guards = [Guard(spec) for spec in data.get("guards", ())]
@@ -501,13 +564,154 @@ class CellBlockSession:
         in_cell = self.tile_at(pos) == "."
         sector = self.sectors.get(self.tile_at(pos), "cell_block")
         if phase == "free_time":
+            if self.heat_level() >= 5 and sector in ("security", "maintenance", "storage", "perimeter"):
+                return "restricted"
             return "allowed"
         if phase == "meal_time":
             if (sector == "cell_block" and not in_cell) or sector == "security":
-                return "tolerated"
+                return "restricted" if self.heat_level() >= 5 else "tolerated"
             return "allowed"
         # Lockdown: only own cell is allowed.
         return "allowed" if in_cell else "restricted"
+
+    def heat_level(self):
+        return 1 + min(4, int(math.floor(self.heat)))
+
+    def add_heat(self, delta):
+        self.heat = max(0.0, min(4.99, self.heat + delta))
+
+    def heat_speed_mult(self):
+        return 1.0 + (self.heat_level() - 1) * 0.08
+
+    def heat_suspicion_mult(self):
+        return 1.0 + (self.heat_level() - 1) * 0.18
+
+    def heat_camera_speed_mult(self):
+        return 1.0 + max(0, self.heat_level() - 2) * 0.22
+
+    def near_power_station(self, role):
+        return bool(self.power_station) and math.dist(self.players[role].pos, self.power_station["position"]) <= REACH
+
+    def push_event(self, text, level="info"):
+        if not text:
+            return
+        if self.events and self.events[-1]["text"] == text and self.ticks - self.events[-1]["tick"] < int(1.5 * HZ):
+            return
+        self.events.append({"text": text, "level": level, "tick": self.ticks})
+
+    def voice_clarity(self, role_a, role_b):
+        pos_a, pos_b = self.players[role_a].pos, self.players[role_b].pos
+        dist = math.dist(pos_a, pos_b)
+        if dist >= VOICE_RANGE_2D:
+            return 0.0, dist
+        falloff = 1.0 - (dist / VOICE_RANGE_2D) ** 2
+        trans = max(0.24, self.acoustic_transmission(pos_a, pos_b))
+        return max(0.0, min(1.0, falloff * trans)), dist
+
+    def voice_guard_risk(self, role):
+        pos = self.players[role].pos
+        eff_r = VOICE_NOISE_RADIUS * (MASK_NOISE_FACTOR if self.is_masked(pos) else 1.0)
+        for guard in self.guards:
+            dist = math.dist(guard.pos, pos)
+            if dist <= min(eff_r, guard.hearing_range) * max(0.35, self.acoustic_transmission(pos, guard.pos)):
+                return True
+        return False
+
+    def dispatch_nearest_guard(self, pos, target_role, reason, exclude_id=""):
+        best_guard = None
+        best_dist = 999.0
+        for g in self.guards:
+            if g.id == exclude_id or g.state == "frisking":
+                continue
+            d = math.dist(g.pos, pos)
+            if d < best_dist:
+                best_guard = g
+                best_dist = d
+        if best_guard is not None:
+            best_guard.state = "investigating"
+            best_guard.target = pos
+            best_guard.target_role = target_role
+            best_guard.alert_ticks = int(6.0 * HZ)
+            best_guard.suspicion = max(best_guard.suspicion, 0.72)
+            best_guard.face(*pos)
+            self.push_event(f"{reason} · {best_guard.name} responding", "danger")
+            for p in self.players.values():
+                p.feedback = f"{reason} · {best_guard.name} responding!"
+        return best_guard
+
+    def trigger_blackout(self, role):
+        if not self.power_station:
+            return
+        self.blackout_ticks = self.power_station["blackout_ticks"]
+        self.power_cd_ticks = self.power_station["blackout_ticks"] + self.power_station["cooldown_ticks"]
+        self.add_heat(0.8)
+        for cam in self.cameras:
+            cam.alert = 0.0
+            cam.spotted_role = ""
+        self.emit_noise(self.power_station["position"], 7.2, "power_down", maskable=False)
+        dur_s = int(self.blackout_ticks // HZ)
+        self.push_event(f"BLACKOUT ({dur_s}s) by {role}! CCTV & Spotlight OFFLINE", "alert")
+        for p in self.players.values():
+            p.feedback = f"BLACKOUT ({dur_s}s) by {role}! CCTV & Watchtower Spotlight OFFLINE!"
+
+    def update_cameras(self, phase):
+        powered = self.blackout_ticks <= 0
+        if not powered:
+            for cam in self.cameras:
+                cam.alert = max(0.0, cam.alert - 1.5 / HZ)
+                cam.spotted_role = ""
+                if cam.alarm_cd > 0:
+                    cam.alarm_cd -= 1
+            return
+
+        speed_mult = self.heat_camera_speed_mult()
+        susp_mult = self.heat_suspicion_mult()
+        for cam in self.cameras:
+            if cam.alarm_cd > 0:
+                cam.alarm_cd -= 1
+            cam.angle_rad = cam.base_rad + math.sin(self.ticks / HZ * cam.speed * speed_mult + cam.phase_offset) * (cam.sweep_rad * 0.5)
+            cam.dir_x = math.cos(cam.angle_rad)
+            cam.dir_z = math.sin(cam.angle_rad)
+
+            spotted = ""
+            for role in ROLES:
+                if self.frisk_grace[role] > 0:
+                    continue
+                pos = self.players[role].pos
+                dist = math.dist(cam.pos, pos)
+                if dist > cam.range:
+                    continue
+                if dist > 0.35:
+                    dx, dz = (pos[0] - cam.x) / dist, (pos[1] - cam.z) / dist
+                    if dx * cam.dir_x + dz * cam.dir_z < cam.fov_cos:
+                        continue
+                if not self.can_see(cam.pos, pos, max_range=cam.range):
+                    continue
+                access = self.sector_access(role, phase)
+                suspicious = (
+                    cam.kind == "spotlight"
+                    or bool(self.bulky[role])
+                    or self.has_visible_contraband(role)
+                    or access in ("restricted", "tolerated")
+                )
+                if suspicious:
+                    spotted = role
+                    break
+
+            cam.spotted_role = spotted
+            if spotted:
+                rate = (1.10 if cam.kind == "spotlight" else 0.85) * susp_mult
+                cam.alert = min(1.0, cam.alert + rate / HZ)
+                if cam.alert >= 1.0 and cam.alarm_cd <= 0:
+                    self.camera_alarms += 1
+                    cam.alarm_cd = int(4.5 * HZ)
+                    cam.alert = 0.65
+                    self.add_heat(1.0)
+                    spos = self.players[spotted].pos
+                    self.emit_noise(spos, 10.0, "camera_alarm", maskable=False)
+                    self.dispatch_nearest_guard(spos, spotted, f"ALARM! {cam.name} spotted {spotted}")
+            else:
+                cam.alert = max(0.0, cam.alert - 0.55 / HZ)
 
     def concealed_item_id(self, role):
         """Smuggler automatically hides their first concealable item in the false pocket."""
@@ -723,6 +927,7 @@ class CellBlockSession:
                 npc.path = []
         self.emit_noise(self.brawl_spec["position"], self.brawl_spec["radius"], "brawl", maskable=False)
         msg = f"Canteen brawl broke out! ({reason})" if reason else "Canteen brawl broke out! Guard rushing to intervene!"
+        self.push_event(msg, "warn")
         for p in self.players.values():
             p.feedback = msg
         return True
@@ -882,6 +1087,7 @@ class CellBlockSession:
                 door_id = mg["door_id"]
                 self.open_doors.add(door_id)
                 self.minigames[role] = None
+                self.push_event(f"{role} lockpicked {mg['door_name']}!", "good")
                 for p in self.players.values():
                     p.feedback = f"Unlocked {mg['door_name']}!"
             else:
@@ -937,6 +1143,12 @@ class CellBlockSession:
                     mg["vel_dir"] = 1
                 if mg["pulse_ticks"] > 0:
                     mg["pulse_ticks"] -= 1
+            elif mg["kind"] == "power_sabotage":
+                if self.blackout_ticks > 0 or not self.near_power_station(role):
+                    self.cancel_minigame(role)
+                    continue
+                if mg["spark_ticks"] > 0:
+                    mg["spark_ticks"] -= 1
             elif mg["kind"] == "pool":
                 if mg["stage"] == "aim":
                     mg["aim"] += mg["aim_dir"] * 1.15 / HZ
@@ -1073,6 +1285,19 @@ class CellBlockSession:
                 "feedback": mg["feedback"],
                 "hint": "Choose 2 portions: 1 Salad · 2 Hearty Stew · 3 Mash (grants MEAL ALIBI 45s) · Move / G to cancel",
             }
+        if mg["kind"] == "power_sabotage":
+            target_b = mg["sequence"][mg["step"]] if mg["step"] < len(mg["sequence"]) else 0
+            return {
+                "kind": "power_sabotage",
+                "title": "UTILITIES · 2.5D POWER SABOTAGE",
+                "step": mg["step"],
+                "total": len(mg["sequence"]),
+                "target": target_b,
+                "flipped": list(mg["flipped"]),
+                "spark": mg["spark_ticks"] > 0,
+                "feedback": mg["feedback"],
+                "hint": "Flip the glowing RED breaker (1, 2 or 3) 3 times to trigger a 25s BLACKOUT · Move / G to cancel",
+            }
         return {}
 
     def _sync_carried_positions(self, role):
@@ -1165,6 +1390,25 @@ class CellBlockSession:
                         player.feedback = f"Tray ready ({combo}) · MEAL ALIBI active in Canteen (45s)!"
                     else:
                         mg["feedback"] = f"Added {choice} · pick 1 more portion (1/2/3)"
+                return
+            if mg["kind"] == "power_sabotage" and action in SYMBOLS:
+                choice = SYMBOLS.index(action) + 1
+                expected = mg["sequence"][mg["step"]]
+                if choice == expected:
+                    mg["flipped"][choice - 1] = True
+                    mg["step"] += 1
+                    if mg["step"] >= len(mg["sequence"]):
+                        self.minigames[role] = None
+                        self.trigger_blackout(role)
+                    else:
+                        nxt = mg["sequence"][mg["step"]]
+                        mg["feedback"] = f"Breaker #{choice} cut! Next overloaded fuse: Breaker #{nxt}"
+                else:
+                    mg["step"] = 0
+                    mg["flipped"] = [False, False, False]
+                    mg["spark_ticks"] = int(0.45 * HZ)
+                    mg["feedback"] = f"SPARK! Wrong breaker — flip glowing RED Breaker #{mg['sequence'][0]}!"
+                    self.emit_noise(self.power_station["position"], 6.8, "power_spark", maskable=True)
                 return
             if action == "use":
                 return
@@ -1262,6 +1506,7 @@ class CellBlockSession:
                 if not self.boat_timber_delivered and self.has_item(role, self.boat["required_item"]):
                     self.consume_item(role, self.boat["required_item"])
                     self.boat_timber_delivered = True
+                    self.push_event(f"{role} delivered Boat Timber to the dock!", "good")
                     for p in self.players.values():
                         p.feedback = "Boat Timber delivered (saved)! Press E at boat to align plank & partner test at Dock Lever"
                     return
@@ -1280,6 +1525,7 @@ class CellBlockSession:
                 elif self.boat_slot == self.boat_target_slot:
                     self.boat_repaired = True
                     self.boat_test_result = "ok"
+                    self.push_event("Boat repaired! Board together at the dock!", "good")
                     for r in ROLES:
                         if self.minigames[r] and self.minigames[r]["kind"] == "boat_hull":
                             self.minigames[r] = None
@@ -1354,6 +1600,7 @@ class CellBlockSession:
                     self.emit_noise(player.pos, 4.2, "pickup_bulky")
                 tag = " (concealed)" if self.concealed_item_id(role) == item["id"] else ""
                 player.feedback = f"Picked up {item['name']}{tag}"
+                self.push_event(f"{role} picked up {item['name']}", "good")
             else:
                 player.feedback = "Inventory full"
             return
@@ -1416,7 +1663,26 @@ class CellBlockSession:
             player.feedback = f"{brawler.name}: Win at the Pool Table for a Favor Token first!"
             return
 
-        # 7. Open 2.5D Activity Minigames (Yard Gym, Pool Table, Cafeteria Counter).
+        # 7. Open 2.5D Power Sabotage Minigame at Utilities Power Station.
+        if self.near_power_station(role):
+            if self.blackout_ticks > 0:
+                player.feedback = f"Power already cut ({math.ceil(self.blackout_ticks / HZ)}s left)"
+                return
+            if self.power_cd_ticks > 0:
+                player.feedback = f"Breakers resetting ({math.ceil(self.power_cd_ticks / HZ)}s)"
+                return
+            seq = [1, 2, 3]
+            random.shuffle(seq)
+            self.open_minigame(role, "power_sabotage", "power_station", {
+                "sequence": seq,
+                "step": 0,
+                "flipped": [False, False, False],
+                "spark_ticks": 0,
+                "feedback": f"Overload detected! Flip Breaker #{seq[0]} first (keys 1-3)",
+            })
+            return
+
+        # 8. Open 2.5D Activity Minigames (Yard Gym, Pool Table, Cafeteria Counter).
         act_station = self.near_activity(role)
         if act_station:
             aid = act_station["id"]
@@ -1498,14 +1764,17 @@ class CellBlockSession:
     # --- Guard AI, Frisking & Capture ---
 
     def guard_sees(self, guard, pos):
+        blackout = self.blackout_ticks > 0
+        v_range = guard.vision_range * (0.84 if blackout else 1.0)
+        fov_cos = BLACKOUT_FOV_COS if blackout else guard.fov_cos
         dist = math.dist(guard.pos, pos)
-        if dist > guard.vision_range:
+        if dist > v_range:
             return False
         if dist > 0.4:
             dx, dz = (pos[0] - guard.x) / dist, (pos[1] - guard.z) / dist
-            if dx * guard.dir_x + dz * guard.dir_z < guard.fov_cos:
+            if dx * guard.dir_x + dz * guard.dir_z < fov_cos:
                 return False
-        return self.can_see(guard.pos, pos, max_range=guard.vision_range)
+        return self.can_see(guard.pos, pos, max_range=v_range)
 
     def move_guard_toward(self, guard, tx, tz, speed_mult=1.0):
         dx, dz = tx - guard.x, tz - guard.z
@@ -1513,7 +1782,7 @@ class CellBlockSession:
         if dist <= 0.08:
             return True
         guard.face(tx, tz)
-        step = min(dist, (guard.speed * speed_mult) / HZ)
+        step = min(dist, (guard.speed * speed_mult * self.heat_speed_mult()) / HZ)
         nx, nz = guard.x + dx / dist * step, guard.z + dz / dist * step
         moved = False
         if self.can_stand(nx, guard.z):
@@ -1526,6 +1795,8 @@ class CellBlockSession:
 
     def capture(self, reason):
         self.captures += 1
+        self.add_heat(0.75)
+        self.push_event(f"Captured ({reason}) · recovered", "danger")
         if self.reunited:
             checkpoints = {NAV: (16.5, 15.5), SMUG: (19.5, 15.5)}
         else:
@@ -1558,10 +1829,26 @@ class CellBlockSession:
             self.minigames[role] = None
         for guard in self.guards:
             guard.reset()
+        for cam in self.cameras:
+            cam.alert = 0.0
+            cam.spotted_role = ""
         self.noises.clear()
 
     def update_guards(self, phase):
+        susp_mult = self.heat_suspicion_mult()
         for guard in self.guards:
+            if guard.radio_cd > 0:
+                guard.radio_cd -= 1
+            if guard.radio_ticks > 0:
+                guard.radio_ticks -= 1
+                if guard.radio_ticks == 0:
+                    guard.radio_cd = RADIO_CD_TICKS
+                    self.radio_dispatches += 1
+                    self.add_heat(0.55)
+                    self.dispatch_nearest_guard(
+                        guard.target or guard.pos, guard.target_role,
+                        f"{guard.name} radioed backup", exclude_id=guard.id,
+                    )
             if guard.state == "frisking":
                 guard.frisk_ticks -= 1
                 if guard.frisk_ticks <= 0:
@@ -1608,7 +1895,7 @@ class CellBlockSession:
                     spotted_role = role
 
             if spotted_role:
-                guard.suspicion = min(1.0, guard.suspicion + highest_rate / HZ)
+                guard.suspicion = min(1.0, guard.suspicion + highest_rate * susp_mult / HZ)
                 pos = self.players[spotted_role].pos
                 guard.face(*pos)
                 guard.target = pos
@@ -1619,11 +1906,17 @@ class CellBlockSession:
                     self.capture(f"{spotted_role} spotted ({reason})")
                     return
                 if guard.suspicion >= 0.65:
+                    if guard.state != "investigating" and guard.radio_ticks == 0 and guard.radio_cd == 0 and self.heat_level() >= 2:
+                        guard.radio_ticks = RADIO_CALL_TICKS
                     guard.state = "investigating"
                 elif guard.suspicion >= 0.35:
                     guard.state = "curious"
             elif (self.tunnel and (self.tunnel_stage >= 1 or self.tunnel_open)
                     and not self.tunnel_covered and self.guard_sees(guard, self.tunnel["entry"])):
+                if guard.state != "investigating":
+                    self.add_heat(0.6)
+                    if guard.radio_ticks == 0 and guard.radio_cd == 0:
+                        guard.radio_ticks = RADIO_CALL_TICKS
                 guard.face(*self.tunnel["entry"])
                 guard.target = self.tunnel["entry"]
                 guard.target_role = ""
@@ -1743,9 +2036,11 @@ class CellBlockSession:
                 self.tunnel_digger = ""
                 self.tunnel_mode = ""
                 self.consume_item(digger, req)
+                self.push_event("Tunnel OPEN! Crawl to the coast together", "good")
                 for p in self.players.values():
                     p.feedback = "Tunnel complete! Press E at the hole to escape to the coast"
             else:
+                self.push_event(f"Tunnel stage {self.tunnel_stage}/{self.tunnel['stages']} complete", "good")
                 for p in self.players.values():
                     p.feedback = f"Tunnel stage {self.tunnel_stage}/{self.tunnel['stages']} complete (saved)"
 
@@ -1779,12 +2074,30 @@ class CellBlockSession:
                 self.tray_cover_ticks[role] -= 1
             if self.pool_cd[role] > 0:
                 self.pool_cd[role] -= 1
+            if self.voice_noise_cd[role] > 0:
+                self.voice_noise_cd[role] -= 1
+            held = inputs.get(role, {}).get("held", ())
+            is_speaking = "noise" in held
+            self.speaking[role] = is_speaking
+            if is_speaking and self.voice_noise_cd[role] <= 0:
+                self.emit_noise(self.players[role].pos, VOICE_NOISE_RADIUS, "voice", maskable=True)
+                self.voice_noise_cd[role] = VOICE_NOISE_CD_TICKS
 
         for dist in self.distractors.values():
             if dist["active_ticks"] > 0:
                 dist["active_ticks"] -= 1
             if dist["cd_ticks"] > 0:
                 dist["cd_ticks"] -= 1
+
+        if self.blackout_ticks > 0:
+            self.blackout_ticks -= 1
+            if self.blackout_ticks == 0:
+                for p in self.players.values():
+                    p.feedback = "Backup power restored · CCTV & Watchtower Spotlight back ONLINE!"
+        if self.power_cd_ticks > 0:
+            self.power_cd_ticks -= 1
+        if self.heat > 0.0 and not any(g.state in ("investigating", "frisking") for g in self.guards):
+            self.heat = max(0.0, self.heat - 0.012 / HZ)
 
         self.noises = [n for n in self.noises if n["ttl"] > 1]
         for noise in self.noises:
@@ -1812,6 +2125,7 @@ class CellBlockSession:
         if self.mode == "won":
             return
         self.update_npcs_and_brawl(phase)
+        self.update_cameras(phase)
         self.update_guards(phase)
 
     # --- Contextual Prompt & Per-Role View ---
@@ -1882,6 +2196,12 @@ class CellBlockSession:
                 return f"E   Retrieve from {stash['name']}"
         if pt and not pt["item"] and self.inventory[role]:
             return f"E   Pass item through {pt['name']}"
+        if self.near_power_station(role):
+            if self.blackout_ticks > 0:
+                return f"BLACKOUT ACTIVE ({math.ceil(self.blackout_ticks / HZ)}s)"
+            if self.power_cd_ticks > 0:
+                return f"Power breakers resetting ({math.ceil(self.power_cd_ticks / HZ)}s)"
+            return "E   Sabotage Power Station (25s Blackout · 2.5D)"
         brawler = self.near_brawler(role)
         if brawler and self.brawl_active_ticks <= 0:
             if self.brawl_cd_ticks > 0:
@@ -1954,6 +2274,7 @@ class CellBlockSession:
             for npc in self.npcs
         ]
 
+        blackout_on = self.blackout_ticks > 0
         focus_ready = role == NAV and self.focus_ticks[role] >= FOCUS_READY_TICKS
         visible_guards = {}
         for guard in self.guards:
@@ -1963,8 +2284,10 @@ class CellBlockSession:
                 "dir": (guard.dir_x, guard.dir_z),
                 "state": guard.state,
                 "suspicion": round(guard.suspicion, 2),
-                "vision_range": guard.vision_range,
-                "fov_deg": guard.fov_deg,
+                "vision_range": round(guard.vision_range * (0.84 if blackout_on else 1.0), 2),
+                "fov_deg": BLACKOUT_FOV_DEG if blackout_on else guard.fov_deg,
+                "flashlight": blackout_on,
+                "radioing": guard.radio_ticks > 0,
             }
             if focus_ready:
                 gview["patrol_preview"] = {
@@ -2053,6 +2376,33 @@ class CellBlockSession:
                 for a in self.activities.values()
             ],
             "guards": visible_guards,
+            "cameras": [
+                {
+                    "id": cam.id,
+                    "name": cam.name,
+                    "kind": cam.kind,
+                    "pos": cam.pos,
+                    "dir": (round(cam.dir_x, 3), round(cam.dir_z, 3)),
+                    "range": cam.range,
+                    "fov_deg": cam.fov_deg,
+                    "powered": not blackout_on,
+                    "alert": round(cam.alert, 2),
+                }
+                for cam in self.cameras
+            ],
+            "power": {
+                "pos": self.power_station["position"],
+                "blackout": blackout_on,
+                "remaining": round(self.blackout_ticks / HZ, 1),
+                "cooldown": round(self.power_cd_ticks / HZ, 1),
+            } if self.power_station else {},
+            "heat": {
+                "level": self.heat_level(),
+                "value": round(self.heat, 2),
+                "label": HEAT_LABELS[self.heat_level()],
+            },
+            "camera_alarms": self.camera_alarms,
+            "radio_dispatches": self.radio_dispatches,
             "items": world_items,
             "stashes": stashes,
             "pass_throughs": pass_throughs,
@@ -2099,5 +2449,38 @@ class CellBlockSession:
         mg_view = self.minigame_view(role)
         if mg_view:
             result["minigame"] = mg_view
-        result["partner"] = self.players[SMUG if role == NAV else NAV].pos
+        other = SMUG if role == NAV else NAV
+        other_player = self.players[other]
+        clarity, p_dist = self.voice_clarity(role, other)
+        result["partner"] = other_player.pos
+        result["partner_info"] = {
+            "role": other,
+            "sector": self.sectors.get(self.tile_at(other_player.pos), "cell_block"),
+            "inventory": [
+                {
+                    "id": iid,
+                    "name": self.items[iid]["name"],
+                    "category": self.items[iid]["category"],
+                }
+                for iid in self.inventory[other]
+            ],
+            "bulky": self.items[self.bulky[other]]["name"] if self.bulky[other] else "",
+            "crouching": self.crouching[other],
+            "talking": self.speaking[other],
+            "strength": round(self.strength_ticks[other] / HZ, 1),
+            "favors": self.favors[other],
+        }
+        result["voice"] = {
+            "range": VOICE_RANGE_2D,
+            "distance": round(p_dist, 1),
+            "in_range": p_dist < VOICE_RANGE_2D,
+            "clarity": round(clarity, 2),
+            "talking": self.speaking[role],
+            "partner_talking": self.speaking[other],
+            "guard_risk": self.voice_guard_risk(role),
+        }
+        result["events"] = [
+            {"text": e["text"], "level": e["level"]}
+            for e in self.events
+        ]
         return result

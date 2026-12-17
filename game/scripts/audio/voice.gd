@@ -8,6 +8,8 @@ const SILENCE_RMS := 0.003
 const IDLE := "Hold V to talk"
 
 var status := IDLE
+var level := 0.0
+var receiving := false
 var mic := AudioStreamPlayer.new()
 var speaker := AudioStreamPlayer.new()
 var capture := AudioEffectCapture.new()
@@ -36,6 +38,7 @@ func set_talking(active: bool) -> void:
 	if not active:
 		mic.stop()
 		capture.clear_buffer()
+		level = 0.0
 		status = IDLE
 		return
 	if mic.bus == &"Master":
@@ -57,6 +60,9 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if talking:
 		capture_voice(now)
+	else:
+		level = move_toward(level, 0.0, 0.15)
+	receiving = now - last_packet < 200
 
 	# Prebuffer a second packet for jitter, but play isolated syllables too.
 	if now - last_packet > 180:
@@ -107,6 +113,8 @@ func encode(frames: PackedVector2Array) -> PackedByteArray:
 		data.encode_s16(i * 2, roundi(sample * 32767))
 	if energy > 0.0:
 		last_input = Time.get_ticks_msec()
+	var rms := sqrt(energy / float(SAMPLES))
+	level = lerpf(level, clampf(rms * 14.0, 0.0, 1.0), 0.45)
 	return data if energy >= SAMPLES * SILENCE_RMS * SILENCE_RMS else PackedByteArray()
 
 

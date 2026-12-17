@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 from websockets.asyncio.client import connect
 
 from server.cell_block import GAME as CELL_BLOCK_GAME
-from server.server import Lobby, Match, PCM, listen
+from server.server import CellBlockMatch, Lobby, Match, PCM, listen
 from server.session import NAV, SMUG, Player
 
 
@@ -156,4 +156,44 @@ class ProximityTests(unittest.IsolatedAsyncioTestCase):
         game.mode = "paused"
         game.players[SMUG] = Player(1, 0)
         await match.voice(NAV, VOICE, now + 3)
+        guest.send.assert_not_awaited()
+
+    async def test_cell_block_proximity_voice_relay_and_range(self):
+        guest = AsyncMock()
+        match = CellBlockMatch(AsyncMock(), guest)
+        game = match.session
+        now = time.monotonic()
+
+        # Default cell spawns are far apart (> 12 tiles) -> no audio relayed, still registers speech.
+        game.players[NAV].x, game.players[NAV].z = 3.5, 3.5
+        game.players[SMUG].x, game.players[SMUG].z = 33.5, 3.5
+        await match.voice(NAV, VOICE, now)
+        guest.send.assert_not_awaited()
+        self.assertIn("noise", match.controls[NAV].frame(now)["held"])
+
+        # Move Smuggler into open gallery next to Navigator -> loud clear relay!
+        game.players[NAV].x, game.players[NAV].z = 10.5, 8.5
+        game.players[SMUG].x, game.players[SMUG].z = 12.5, 8.5
+        await match.voice(NAV, VOICE, now + 0.5)
+        guest.send.assert_awaited_once()
+        payload = guest.send.call_args.args[0]
+        self.assertEqual(len(payload), 641)
+        self.assertEqual(payload[1:], VOICE)
+        near_gain = payload[0]
+        self.assertGreater(near_gain, 200)
+
+        # Separate by a solid wall -> still relayed when within range, but attenuated.
+        guest.send.reset_mock()
+        game.players[NAV].x, game.players[NAV].z = 3.5, 3.5
+        game.players[SMUG].x, game.players[SMUG].z = 7.5, 3.5
+        await match.voice(NAV, VOICE, now + 1.0)
+        guest.send.assert_awaited_once()
+        wall_gain = guest.send.call_args.args[0][0]
+        self.assertGreater(wall_gain, 0)
+        self.assertLess(wall_gain, near_gain)
+
+        # Paused match -> no voice relayed.
+        guest.send.reset_mock()
+        game.mode = "paused"
+        await match.voice(NAV, VOICE, now + 1.5)
         guest.send.assert_not_awaited()

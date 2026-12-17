@@ -32,9 +32,12 @@ var dynamic_state := {}
 
 var guard_nodes := {}
 var npc_nodes := {}
+var camera_nodes := {}
+var ceiling_lights: Array[CanvasItem] = []
 var item_nodes := {}
 var distractor_nodes := {}
 var activity_labels := {}
+var power_label: Label
 var tunnel_entry_node: Node2D
 var tunnel_exit_node: Node2D
 var boat_sprite: Sprite2D
@@ -42,6 +45,8 @@ var boat_hull_label: Label
 var boat_test_node: Node2D
 var anim_time := 0.0
 var target_phase := "free_time"
+var blackout_active := false
+var local_talking := false
 
 
 class _DrawLayer extends Node2D:
@@ -131,11 +136,13 @@ func _process(delta: float) -> void:
 	anim_time += delta
 	if world_tint:
 		var target_col := Color("ffffff")
-		if target_phase == "meal_time":
+		if blackout_active:
+			target_col = Color("3b4963")
+		elif target_phase == "meal_time":
 			target_col = Color("ffe6c4")
 		elif target_phase == "lockdown":
 			target_col = Color("8aa7d1")
-		world_tint.color = world_tint.color.lerp(target_col, clampf(delta * 2.5, 0.0, 1.0))
+		world_tint.color = world_tint.color.lerp(target_col, clampf(delta * 4.0 if blackout_active else delta * 2.5, 0.0, 1.0))
 
 	# Smoothly animate visible guards and all 18 NPCs every frame.
 	for guard_var in guard_nodes.values():
@@ -154,6 +161,10 @@ func _process(delta: float) -> void:
 			if str(nnode.get_meta("npc_state", "")) == "working_out":
 				var body: Sprite2D = nnode.get_node("Body")
 				body.position.y = -absf(sin(anim_time * 5.0 + nnode.position.x)) * 4.0
+
+	# Smoothly redraw tactical overlay animations (voice rings, radio waves, brawl pulse)
+	if overlay_layer and not dynamic_state.is_empty():
+		overlay_layer.queue_redraw()
 
 	# Subtle gentle float for collectible world items.
 	for item_var in item_nodes.values():
@@ -546,6 +557,7 @@ func _build_ceiling_lights() -> void:
 		glow.scale = Vector2(2.6, 2.6)
 		glow.z_index = 25
 		add_child(glow)
+		ceiling_lights.append(glow)
 		# Tiny Prison Architect ceiling bulb dot
 		var bulb := ColorRect.new()
 		bulb.size = Vector2(6.0, 6.0)
@@ -553,6 +565,7 @@ func _build_ceiling_lights() -> void:
 		bulb.color = Color(1.0, 0.94, 0.65, 0.72)
 		bulb.z_index = 26
 		add_child(bulb)
+		ceiling_lights.append(bulb)
 
 
 func update_props(open_doors: Array, panel: String) -> void:
@@ -718,6 +731,13 @@ func update_dynamic(next: Dictionary) -> void:
 			(dn_var as Node2D).hide()
 		for al_var in activity_labels.values():
 			(al_var as Label).hide()
+		for cn_var in camera_nodes.values():
+			(cn_var as Node2D).hide()
+		if power_label:
+			power_label.hide()
+		blackout_active = false
+		for cl in ceiling_lights:
+			cl.visible = true
 		if tunnel_entry_node:
 			tunnel_entry_node.hide()
 		if tunnel_exit_node:
@@ -730,6 +750,10 @@ func update_dynamic(next: Dictionary) -> void:
 
 	var routine: Dictionary = next.get("routine", {})
 	target_phase = str(routine.get("phase", "free_time"))
+	var power: Dictionary = next.get("power", {})
+	blackout_active = bool(power.get("blackout", false))
+	for cl in ceiling_lights:
+		cl.visible = not blackout_active
 
 	# Update Guards
 	var guards: Dictionary = next.get("guards", {})
@@ -761,9 +785,15 @@ func update_dynamic(next: Dictionary) -> void:
 		gnode.show()
 
 		var state := str(g.get("state", "patrol"))
+		var radioing := bool(g.get("radioing", false))
 		var alert_lbl: Label = gnode.get_node("Alert")
 		var tag_lbl: Label = gnode.get_node("Tag")
-		if state == "curious":
+		if radioing:
+			alert_lbl.text = "RADIO!"
+			alert_lbl.modulate = Color("5ef0ff")
+			tag_lbl.text = "Calling..."
+			tag_lbl.modulate = Color("5ef0ff")
+		elif state == "curious":
 			alert_lbl.text = "?"
 			alert_lbl.modulate = Color("ffcf4d")
 			tag_lbl.text = "Curious"
@@ -795,7 +825,7 @@ func update_dynamic(next: Dictionary) -> void:
 			holder.z_index = 19
 			var sp := Sprite2D.new()
 			var cat := str(item.get("category", "discreet"))
-			sp.texture = assets.items.get(cat, assets.items["discreet"])
+			sp.texture = assets.items.get(iid, assets.items.get(cat, assets.items["discreet"]))
 			sp.scale = Vector2(0.76, 0.76)
 			holder.add_child(sp)
 			var ilbl := Label.new()
@@ -856,6 +886,73 @@ func update_dynamic(next: Dictionary) -> void:
 		_update_npc_nodes(next["npcs"])
 	if next.has("activities"):
 		_update_activity_labels(next["activities"])
+	if next.has("cameras"):
+		_update_camera_nodes(next["cameras"])
+	if not power.is_empty():
+		_update_power_label(power)
+
+
+func _update_camera_nodes(cameras: Array) -> void:
+	for c_var in cameras:
+		var cam: Dictionary = c_var
+		var cid := str(cam.id)
+		if not camera_nodes.has(cid):
+			var holder := Node2D.new()
+			holder.z_index = 21
+			var sp := Sprite2D.new()
+			sp.name = "Lens"
+			sp.texture = assets.props["cctv_cam"]
+			sp.scale = Vector2(0.75, 0.75) if str(cam.kind) == "cctv" else Vector2(0.95, 0.95)
+			holder.add_child(sp)
+			var clbl := Label.new()
+			clbl.name = "Tag"
+			clbl.add_theme_font_size_override("font_size", 10)
+			clbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			clbl.size = Vector2(120.0, 16.0)
+			clbl.position = Vector2(-60.0, -32.0)
+			holder.add_child(clbl)
+			add_child(holder)
+			camera_nodes[cid] = holder
+		var cnode: Node2D = camera_nodes[cid]
+		cnode.position = world_position(cam.pos)
+		var lens: Sprite2D = cnode.get_node("Lens")
+		var dir := Vector2(float(cam.dir[0]), float(cam.dir[1]))
+		lens.rotation = dir.angle()
+		var powered := bool(cam.get("powered", true))
+		var alert := float(cam.get("alert", 0.0))
+		lens.modulate = Color("556470") if not powered else (Color("ff665c") if alert > 0.2 else Color.WHITE)
+		var clbl: Label = cnode.get_node("Tag")
+		if not powered:
+			clbl.text = "OFFLINE"
+			clbl.modulate = Color("6de8ff")
+		elif alert > 0.2:
+			clbl.text = "ALARM!"
+			clbl.modulate = Color("ff4d42")
+		else:
+			clbl.text = "SPOTLIGHT" if str(cam.kind) == "spotlight" else "CCTV"
+			clbl.modulate = Color("ffe082") if str(cam.kind) == "spotlight" else Color("ff9e96")
+		cnode.show()
+
+
+func _update_power_label(power: Dictionary) -> void:
+	if not power_label:
+		power_label = Label.new()
+		power_label.add_theme_font_size_override("font_size", 11)
+		power_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		power_label.size = Vector2(190.0, 20.0)
+		power_label.z_index = 22
+		add_child(power_label)
+	power_label.position = world_position(power.pos) + Vector2(-95.0, 20.0)
+	if bool(power.get("blackout", false)):
+		power_label.text = "BLACKOUT (%ds)" % int(ceil(float(power.get("remaining", 0.0))))
+		power_label.modulate = Color("6de8ff")
+	elif float(power.get("cooldown", 0.0)) > 0.0:
+		power_label.text = "BREAKERS RESETTING (%ds)" % int(ceil(float(power.get("cooldown", 0.0))))
+		power_label.modulate = Color("9ab2bd")
+	else:
+		power_label.text = "POWER BREAKERS [E]"
+		power_label.modulate = Color("ffe042")
+	power_label.show()
 
 
 func _npc_kind_for(archetype: String) -> String:
@@ -1101,20 +1198,26 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 		var vr := float(g.get("vision_range", 6.0)) * TILE
 		var half_fov := deg_to_rad(float(g.get("fov_deg", 85.0)) * 0.5)
 		var state := str(g.get("state", "patrol"))
-		var col := Color(0.98, 0.88, 0.38, 0.22)
+		var flashlight := bool(g.get("flashlight", false))
+		var col := Color(1.0, 0.96, 0.78, 0.42) if flashlight else Color(0.98, 0.88, 0.38, 0.22)
 		if state == "curious":
-			col = Color(1.0, 0.74, 0.22, 0.30)
+			col = Color(1.0, 0.74, 0.22, 0.34 if flashlight else 0.30)
 		elif state == "investigating":
-			col = Color(1.0, 0.42, 0.20, 0.34)
+			col = Color(1.0, 0.42, 0.20, 0.38 if flashlight else 0.34)
 		elif state == "frisking":
-			col = Color(0.96, 0.20, 0.22, 0.40)
+			col = Color(0.96, 0.20, 0.22, 0.42)
 		var pts := PackedVector2Array([center])
 		var base_ang := dir.angle()
 		for i in 15:
 			var a := base_ang - half_fov + (half_fov * 2.0) * (float(i) / 14.0)
 			pts.append(center + Vector2(cos(a), sin(a)) * vr)
 		canvas.draw_colored_polygon(pts, col)
-		canvas.draw_polyline(pts, Color(col.r, col.g, col.b, minf(col.a + 0.25, 0.75)), 1.6)
+		canvas.draw_polyline(pts, Color(col.r, col.g, col.b, minf(col.a + 0.30, 0.85)), 2.0 if flashlight else 1.6)
+
+		# Expanding cyan radio wave rings when guard is calling for backup!
+		if bool(g.get("radioing", false)):
+			var rw := 16.0 + fmod(anim_time * 48.0, 32.0)
+			canvas.draw_arc(center + Vector2(0.0, -18.0), rw, 0.0, TAU, 20, Color(0.35, 0.94, 1.0, 0.85), 2.5)
 
 		# Navigator Patrol Read (F) preview arrow & next waypoint target
 		if g.has("patrol_preview"):
@@ -1207,6 +1310,54 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 		var r_wave := (1.1 + 0.35 * sin(anim_time * 9.0)) * TILE
 		canvas.draw_circle(br_pos, r_wave, Color(0.98, 0.28, 0.22, 0.22))
 		canvas.draw_arc(br_pos, r_wave, 0.0, TAU, 28, Color(1.0, 0.42, 0.26, 0.92), 3.2)
+
+	# 9. Powered CCTV scan cones, Coastal Watchtower Spotlight beam & Power Station ring
+	for c_var in dynamic_state.get("cameras", []):
+		var cam: Dictionary = c_var
+		if not bool(cam.get("powered", true)):
+			continue
+		var cpos := world_position(cam.pos)
+		var cdir := Vector2(float(cam.dir[0]), float(cam.dir[1])).normalized()
+		var cr := float(cam.get("range", 7.0)) * TILE
+		var half_c := deg_to_rad(float(cam.get("fov_deg", 50.0)) * 0.5)
+		var alert := float(cam.get("alert", 0.0))
+		var is_spot := str(cam.get("kind", "cctv")) == "spotlight"
+		var ccol := Color(1.0, 0.94, 0.68, 0.28 + alert * 0.28) if is_spot else Color(0.98, 0.28, 0.30, 0.14 + alert * 0.28)
+		if alert > 0.3:
+			ccol = Color(1.0, 0.24, 0.20, 0.30 + alert * 0.28)
+		var cpts := PackedVector2Array([cpos])
+		var ca := cdir.angle()
+		for i in 13:
+			var a := ca - half_c + (half_c * 2.0) * (float(i) / 12.0)
+			cpts.append(cpos + Vector2(cos(a), sin(a)) * cr)
+		canvas.draw_colored_polygon(cpts, ccol)
+		canvas.draw_polyline(cpts, Color(ccol.r, ccol.g, ccol.b, minf(ccol.a + 0.32, 0.88)), 2.0)
+
+	var power: Dictionary = dynamic_state.get("power", {})
+	if not power.is_empty():
+		var ppos := world_position(power.pos)
+		var pcol := Color("6de8ff") if bool(power.get("blackout", false)) else Color("ffe042")
+		canvas.draw_arc(ppos, 22.0, 0.0, TAU, 24, pcol, 2.8)
+
+	# 10. Proximity Voice waves & speaking radius ring
+	var voice: Dictionary = dynamic_state.get("voice", {})
+	if not voice.is_empty() and dynamic_state.has("position"):
+		var my_pos := world_position(dynamic_state.position)
+		var is_talking := local_talking or bool(voice.get("talking", false))
+		if is_talking:
+			var vr_px := float(voice.get("range", 12.0)) * TILE
+			var in_r := bool(voice.get("in_range", false))
+			var vcol := Color(0.32, 0.94, 0.76, 0.30) if in_r else Color(0.65, 0.72, 0.78, 0.20)
+			canvas.draw_arc(my_pos, vr_px, 0.0, TAU, 48, vcol, 2.0)
+			var w1 := 18.0 + fmod(anim_time * 52.0, 34.0)
+			var w2 := 18.0 + fmod(anim_time * 52.0 + 17.0, 34.0)
+			var wave_col := Color(1.0, 0.56, 0.28, 0.85) if bool(voice.get("guard_risk", false)) else Color(0.36, 0.96, 0.78, 0.85)
+			canvas.draw_arc(my_pos, w1, 0.0, TAU, 22, wave_col, 2.4)
+			canvas.draw_arc(my_pos, w2, 0.0, TAU, 22, Color(wave_col.r, wave_col.g, wave_col.b, 0.45), 1.8)
+		if bool(voice.get("partner_talking", false)) and dynamic_state.has("partner"):
+			var p_pos := world_position(dynamic_state.partner)
+			var pw := 18.0 + fmod(anim_time * 52.0, 34.0)
+			canvas.draw_arc(p_pos, pw, 0.0, TAU, 22, Color(0.45, 0.95, 1.0, 0.85), 2.4)
 
 
 func world_position(coords: Array) -> Vector2:

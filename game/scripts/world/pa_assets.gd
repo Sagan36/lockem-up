@@ -347,6 +347,7 @@ func _build_props() -> void:
 	props["dock_lever"] = _make_dock_lever()
 	props["gym_bench"] = _make_gym_bench()
 	props["gym_rack"] = _make_gym_rack()
+	props["cctv_cam"] = _make_cctv_cam()
 	props["panel_idle"] = _make_panel(Color("4c788a"))
 	props["panel_active"] = _make_panel(Color("f2cc5a"))
 	props["panel_error"] = _make_panel(Color("e8564a"))
@@ -701,6 +702,16 @@ func _make_gym_rack() -> ImageTexture:
 	return _tex(img)
 
 
+func _make_cctv_cam() -> ImageTexture:
+	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	_fill_circle(img, 14, 24, 7.5, Color("3c4952"), INK, 2.2)
+	_fill_rrect(img, 14, 15, 24, 18, 4, Color("e6ecee"), INK, 2.4)
+	_fill_rrect(img, 36, 17, 7, 14, 2, Color("20282e"), INK, 2.0)
+	_fill_circle(img, 24, 24, 3.2, Color("ff4742"))
+	return _tex(img)
+
+
 func _make_panel(screen: Color) -> ImageTexture:
 	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
@@ -858,8 +869,24 @@ func _build_items() -> void:
 	items["concealable"] = _make_spoon_icon()
 	items["discreet"] = _make_key_icon()
 	items["bulky"] = _make_plank_icon()
+	items["metal_spoon"] = items["concealable"]
+	items["copper_wire"] = _make_wire_icon()
+	items["service_key"] = items["discreet"]
+	items["boat_timber"] = items["bulky"]
 	items["note"] = _make_note_icon()
 	items["distractor"] = _make_laundry_cart()
+
+
+func _make_wire_icon() -> ImageTexture:
+	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	_fill_circle(img, 24, 24, 20, Color(0.08, 0.14, 0.18, 0.72), Color("7ae8c8"), 2.4)
+	# Gleaming coiled copper wire rings
+	_fill_ellipse(img, 24, 24, 12, 10, Color.TRANSPARENT, Color("d97a41"), 3.2)
+	_fill_ellipse(img, 24, 24, 7.5, 6, Color.TRANSPARENT, Color("f2a566"), 2.4)
+	_draw_seg(img, Vector2(12, 31), Vector2(17, 27), 2.4, Color("f2a566"))
+	_draw_seg(img, Vector2(31, 20), Vector2(36, 15), 2.4, Color("f2a566"))
+	return _tex(img)
 
 
 func _make_spoon_icon() -> ImageTexture:

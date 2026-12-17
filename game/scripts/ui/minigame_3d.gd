@@ -26,6 +26,10 @@ var cafe_stage: Node3D
 var cafe_slot_nodes: Array[Node3D] = []
 var cafe_last_portions: Array = []
 
+var power_stage: Node3D
+var power_levers: Array[Node3D] = []
+var power_bulb_mats: Array[StandardMaterial3D] = []
+
 var active_kind := ""
 var state := {}
 var anim_t := 0.0
@@ -36,6 +40,7 @@ func _ready() -> void:
 	_build_pool_stage()
 	_build_gym_stage()
 	_build_cafeteria_stage()
+	_build_power_stage()
 	_hide_all()
 
 
@@ -289,10 +294,49 @@ func _spawn_food_mesh(parent: Node3D, portion_name: String) -> void:
 		_cyl(parent, 0.11, 0.13, 0.04, Vector3(0.03, 0.33, -0.02), gravy)
 
 
+func _build_power_stage() -> void:
+	power_stage = Node3D.new()
+	add_child(power_stage)
+
+	var steel := _make_mat(Color("34404a"), 0.50, 0.65)
+	var cabinet := _make_mat(Color("222b33"), 0.62, 0.55)
+	var copper := _make_mat(Color("c47c44"), 0.32, 0.78)
+	var handle_red := _make_mat(Color("d94538"), 0.45)
+	var hazard_y := _make_mat(Color("e6b843"), 0.55)
+
+	# Concrete back wall & industrial steel breaker cabinet
+	_box(power_stage, Vector3(5.0, 3.2, 0.2), Vector3(0.0, 0.8, -0.55), _make_mat(Color("3b444a"), 0.92))
+	_box(power_stage, Vector3(2.8, 1.85, 0.45), Vector3(0.0, 0.85, -0.22), cabinet)
+	_box(power_stage, Vector3(2.9, 0.12, 0.52), Vector3(0.0, 1.80, -0.22), hazard_y)
+	# Twin copper transformer coils mounted on top
+	for cx in [-0.72, 0.72]:
+		_cyl(power_stage, 0.20, 0.20, 0.46, Vector3(cx, 2.08, -0.22), copper)
+		_cyl(power_stage, 0.24, 0.24, 0.06, Vector3(cx, 2.28, -0.22), steel)
+
+	# 3 hinged industrial knife-switch breakers with live status indicator bulbs
+	power_levers.clear()
+	power_bulb_mats.clear()
+	for i in 3:
+		var bx := -0.82 + float(i) * 0.82
+		_box(power_stage, Vector3(0.56, 1.15, 0.08), Vector3(bx, 0.82, 0.02), steel)
+		var bmat := _make_mat(Color("4c5c66"), 0.25, 0.0, Color("ff3b30"), 0.0)
+		power_bulb_mats.append(bmat)
+		_sphere(power_stage, 0.11, Vector3(bx, 1.48, 0.08), bmat)
+		# Hinged lever pivot
+		var pivot := Node3D.new()
+		pivot.position = Vector3(bx, 0.80, 0.06)
+		power_stage.add_child(pivot)
+		_box(pivot, Vector3(0.08, 0.42, 0.08), Vector3(0.0, 0.20, 0.12), copper)
+		_cyl(pivot, 0.06, 0.06, 0.34, Vector3(0.0, 0.40, 0.14), handle_red, Vector3(0.0, 0.0, 90.0))
+		pivot.rotation_degrees = Vector3(-40.0, 0.0, 0.0)
+		power_levers.append(pivot)
+
+
 func _hide_all() -> void:
 	pool_stage.hide()
 	gym_stage.hide()
 	cafe_stage.hide()
+	power_stage.hide()
 
 
 func apply_state(next: Dictionary) -> void:
@@ -317,6 +361,11 @@ func apply_state(next: Dictionary) -> void:
 			cam.position = Vector3(0.0, 2.15, 2.05)
 			cam.look_at(Vector3(0.0, 0.58, -0.05), Vector3.UP)
 			accent_light.light_color = Color("fff2d4")
+		elif kind == "power_sabotage":
+			power_stage.show()
+			cam.position = Vector3(0.0, 1.35, 3.05)
+			cam.look_at(Vector3(0.0, 1.02, -0.15), Vector3.UP)
+			accent_light.light_color = Color("ffd27a")
 
 	if kind == "cafeteria":
 		var portions: Array = next.get("portions", [])
@@ -341,6 +390,8 @@ func _process(delta: float) -> void:
 	elif active_kind == "cafeteria":
 		for i in cafe_slot_nodes.size():
 			cafe_slot_nodes[i].position.y = 0.66 + sin(anim_t * 3.0 + float(i)) * 0.008
+	elif active_kind == "power_sabotage":
+		_animate_power(delta)
 
 
 func _animate_pool(_delta: float) -> void:
@@ -401,3 +452,32 @@ func _animate_gym(delta: float) -> void:
 	gym_barbell.position.y = gym_bar_y
 	gym_barbell.rotation.x = sin(anim_t * 32.0) * 0.05 if (pulse and last_res == "miss") else 0.0
 	gym_lifter.position.y = 0.04 + maxf(0.0, (gym_bar_y - 1.15) * 0.15)
+
+
+func _animate_power(delta: float) -> void:
+	var target_b := int(state.get("target", 0))
+	var flipped: Array = state.get("flipped", [false, false, false])
+	var spark := bool(state.get("spark", false))
+	var pulse := 0.55 + 0.45 * sin(anim_t * 11.0)
+	for i in power_levers.size():
+		var is_down := i < flipped.size() and bool(flipped[i])
+		var want_x := 46.0 if is_down else -40.0
+		power_levers[i].rotation_degrees.x = lerpf(power_levers[i].rotation_degrees.x, want_x, clampf(delta * 16.0, 0.0, 1.0))
+		var bmat := power_bulb_mats[i]
+		if is_down:
+			bmat.albedo_color = Color("5fe3ae")
+			bmat.emission = Color("4be09d")
+			bmat.emission_energy_multiplier = 1.6
+		elif i + 1 == target_b:
+			bmat.albedo_color = Color("ff4d42")
+			bmat.emission = Color("ff3b30")
+			bmat.emission_energy_multiplier = 1.6 + pulse * 1.8
+		else:
+			bmat.albedo_color = Color("566670")
+			bmat.emission_energy_multiplier = 0.0
+	if spark:
+		accent_light.light_color = Color("7ce8ff")
+		accent_light.light_energy = 2.6 + sin(anim_t * 45.0) * 0.8
+	else:
+		accent_light.light_color = Color("ffd27a")
+		accent_light.light_energy = 1.05

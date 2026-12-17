@@ -573,3 +573,119 @@ class CellBlockTests(unittest.TestCase):
         game.tick({SMUG: {"press": ["Circle"]}})
         self.assertIsNone(game.minigames[SMUG])
         self.assertGreater(game.tray_cover_ticks[SMUG], 0)
+
+    def test_power_sabotage_triggers_blackout_disables_cameras_and_activates_flashlights(self):
+        game = CellBlockSession()
+        n = game.players[NAV]
+        n.x, n.z = game.power_station["position"]
+        game.tick({NAV: {"press": ["use"]}})
+        mg = game.minigames[NAV]
+        self.assertEqual(mg["kind"], "power_sabotage")
+
+        # Flip wrong breaker -> spark noise & step stays 0.
+        keys = ["Triangle", "Circle", "Square"]
+        wrong = 1 if mg["sequence"][0] != 1 else 2
+        game.tick({NAV: {"press": [keys[wrong - 1]]}})
+        self.assertEqual(mg["step"], 0)
+        self.assertTrue(any(noise["kind"] == "power_spark" for noise in game.noises))
+
+        # Flip all 3 overloaded breakers in sequence -> 25s Blackout!
+        for b in list(mg["sequence"]):
+            game.tick({NAV: {"press": [keys[b - 1]]}})
+        self.assertIsNone(game.minigames[NAV])
+        self.assertGreater(game.blackout_ticks, 0)
+        view = game.view(NAV)
+        self.assertTrue(view["power"]["blackout"])
+        self.assertTrue(all(not c["powered"] for c in view["cameras"]))
+        self.assertTrue(all(g["flashlight"] and g["fov_deg"] == 52.0 for g in view["guards"].values()))
+
+        # Standing right in front of the watchtower spotlight during blackout triggers zero alert!
+        spot = next(c for c in game.cameras if c.id == "tower_dock")
+        n.x, n.z = spot.x + spot.dir_x * 2.0, spot.z + spot.dir_z * 2.0
+        for _ in range(90):
+            game.tick({})
+        self.assertEqual(game.camera_alarms, 0)
+
+    def test_cctv_and_coastal_spotlight_alarm_raises_heat_and_dispatches_guard(self):
+        game = CellBlockSession()
+        n = game.players[NAV]
+        spot = next(c for c in game.cameras if c.id == "tower_dock")
+        # Place Navigator along the spotlight's sweep center on open coast sand.
+        for _ in range(110):
+            n.x = spot.x + spot.dir_x * 2.5
+            n.z = spot.z + spot.dir_z * 2.5
+            game.tick({})
+            if game.camera_alarms >= 1:
+                break
+        self.assertGreaterEqual(game.camera_alarms, 1)
+        self.assertGreaterEqual(game.heat_level(), 2)
+        self.assertTrue(any(g.state == "investigating" for g in game.guards))
+
+    def test_prison_heat_escalation_and_guard_radio_backup(self):
+        game = CellBlockSession()
+        n = game.players[NAV]
+        n.x, n.z = 31.5, 34.5  # Security
+        self.assertEqual(game.sector_access(NAV, "free_time"), "allowed")
+        game.add_heat(4.5)
+        self.assertEqual(game.heat_level(), 5)
+        self.assertEqual(game.sector_access(NAV, "free_time"), "restricted")
+        self.assertGreater(game.heat_speed_mult(), 1.25)
+
+        # Trigger guard radio backup -> dispatches a second guard!
+        g0 = game.guards[0]
+        g0.state = "investigating"
+        g0.target = (18.5, 33.5)
+        g0.target_role = NAV
+        g0.radio_ticks = 2
+        game.tick({})
+        game.tick({})
+        self.assertEqual(game.radio_dispatches, 1)
+        self.assertTrue(any(g.id != g0.id and g.state == "investigating" for g in game.guards))
+
+    def test_proximity_voice_clarity_guard_hearing_partner_info_and_events(self):
+        game = CellBlockSession()
+        n = game.players[NAV]
+        s = game.players[SMUG]
+
+        # 1. Adjacent in open gallery -> high voice clarity & in_range True.
+        n.x, n.z = 10.5, 8.5
+        s.x, s.z = 12.5, 8.5
+        open_clarity, open_dist = game.voice_clarity(NAV, SMUG)
+        self.assertAlmostEqual(open_dist, 2.0, places=2)
+        self.assertGreater(open_clarity, 0.85)
+
+        # 2. Separated by a solid cell wall -> attenuated clarity.
+        n.x, n.z = 3.5, 3.5
+        s.x, s.z = 7.5, 3.5
+        wall_clarity, _ = game.voice_clarity(NAV, SMUG)
+        self.assertGreater(wall_clarity, 0.0)
+        self.assertLess(wall_clarity, open_clarity)
+
+        # 3. Beyond 12-tile proximity voice range -> clarity 0.0 and in_range False.
+        n.x, n.z = 3.5, 3.5
+        s.x, s.z = 33.5, 3.5
+        far_clarity, far_dist = game.voice_clarity(NAV, SMUG)
+        self.assertEqual(far_clarity, 0.0)
+        self.assertGreater(far_dist, 12.0)
+        far_view = game.view(NAV)
+        self.assertFalse(far_view["voice"]["in_range"])
+
+        # 4. Speaking near a guard emits a "voice" noise pulse and alerts the guard.
+        g = game.guards[0]
+        n.x, n.z = g.x - 2.5, g.z
+        self.assertTrue(game.voice_guard_risk(NAV))
+        game.tick({NAV: {"held": ["noise"]}})
+        self.assertTrue(game.speaking[NAV])
+        self.assertTrue(any(noise["kind"] == "voice" for noise in game.noises))
+        self.assertIn(g.state, ("curious", "investigating"))
+
+        # 5. Partner inventory, crouch status, and live prison events appear in view().
+        spoon = game.items["metal_spoon"]
+        s.x, s.z = spoon["position"]
+        game.tick({SMUG: {"press": ["use"], "held": ["crouch"]}})
+        v = game.view(NAV)
+        pinfo = v["partner_info"]
+        self.assertEqual(pinfo["role"], SMUG)
+        self.assertTrue(any(it["id"] == "metal_spoon" for it in pinfo["inventory"]))
+        self.assertTrue(pinfo["crouching"])
+        self.assertTrue(any("Metal Spoon" in ev["text"] for ev in v["events"]))

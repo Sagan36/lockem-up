@@ -245,6 +245,58 @@
     "pool": {"name": "Pool Table", "position": [3.8, 24.0]},
     "cafeteria": {"name": "Serving Counter", "position": [18.5, 35.5]}
   },
+  "power_station": {
+    "name": "Power Station Breakers",
+    "position": [17.5, 47.5],
+    "blackout_duration": 25.0,
+    "cooldown": 42.0
+  },
+  "cameras": [
+    {
+      "id": "cam_security",
+      "name": "Security CCTV",
+      "kind": "cctv",
+      "position": [34.6, 33.5],
+      "base_angle": 180.0,
+      "sweep_deg": 72.0,
+      "range": 7.2,
+      "fov_deg": 52.0,
+      "speed": 0.48
+    },
+    {
+      "id": "cam_maint",
+      "name": "Utilities CCTV",
+      "kind": "cctv",
+      "position": [18.5, 40.5],
+      "base_angle": 90.0,
+      "sweep_deg": 86.0,
+      "range": 7.5,
+      "fov_deg": 54.0,
+      "speed": 0.52
+    },
+    {
+      "id": "cam_storage",
+      "name": "Storage CCTV",
+      "kind": "cctv",
+      "position": [34.6, 43.5],
+      "base_angle": 180.0,
+      "sweep_deg": 78.0,
+      "range": 7.5,
+      "fov_deg": 52.0,
+      "speed": 0.50
+    },
+    {
+      "id": "tower_dock",
+      "name": "Coastal Watchtower Spotlight",
+      "kind": "spotlight",
+      "position": [19.5, 55.5],
+      "base_angle": 75.0,
+      "sweep_deg": 68.0,
+      "range": 11.5,
+      "fov_deg": 34.0,
+      "speed": 0.36
+    }
+  ],
   "brawl": {
     "position": [20.5, 33.5],
     "brawlers": ["brawler_bruno", "brawler_rico"],

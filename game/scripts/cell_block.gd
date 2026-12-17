@@ -5,6 +5,8 @@ const CellBlockMap := preload("res://scripts/world/cell_block_map.gd")
 const Lobby := preload("res://scripts/online/lobby.gd")
 const Online := preload("res://scripts/online/online.gd")
 const PrisonSFX := preload("res://scripts/audio/prison_sfx.gd")
+const Voice := preload("res://scripts/audio/voice.gd")
+const PrisonHUD := preload("res://scripts/ui/prison_hud.gd")
 const MinigameOverlay := preload("res://scripts/ui/minigame_overlay.gd")
 const GAME := "cell-block-1"
 const ICONS := {"Triangle": "△", "Circle": "○", "Square": "□"}
@@ -21,6 +23,8 @@ const MAX_ZOOM := 1.35
 var controls := Controls.new()
 var lobby := Lobby.new()
 var sfx := PrisonSFX.new()
+var voice := Voice.new()
+var prison_hud := PrisonHUD.new()
 var online: Online
 var view := {}
 var role := ""
@@ -30,10 +34,6 @@ var partner_avatar: Node2D
 var prisoners := {}
 var prisoner_targets := {}
 var target_zoom := DEFAULT_ZOOM
-var inv_panel: PanelContainer
-var inv_slots: Array[Label] = []
-var bulky_slot: Label
-var status_slot: Label
 var minigame_overlay: MinigameOverlay
 var pause_overlay: ColorRect
 var victory_overlay: ColorRect
@@ -53,17 +53,21 @@ var victory_stats_label: Label
 func _ready() -> void:
 	get_window().title = "Lock’em Up"
 	get_window().min_size = Vector2i(800, 450)
-	get_window().focus_exited.connect(controls.clear)
+	get_window().focus_exited.connect(_on_focus_lost)
 	lobby.title_note = "PRISON ARCHITECT 2D"
-	lobby.play_hint = "Two players · Top-Down 2D · Routine, Guards, Frisking, Inventory & Acoustics"
+	lobby.play_hint = "Two players · Top-Down 2D · Proximity Voice, Guards, Frisking, Inventory & Acoustics"
 	lobby.idle_back_caption = "Esc   Quit"
 	add_child(sfx)
-	$HUD.add_child(lobby)
-	_build_inventory_hud()
+	add_child(voice)
+	voice.packet.connect(_send_voice)
+	$HUD/Top.hide()
+	$HUD/Bottom.hide()
+	$HUD.add_child(prison_hud)
 	minigame_overlay = MinigameOverlay.new()
 	$HUD.add_child(minigame_overlay)
 	_build_pause_overlay()
 	_build_victory_overlay()
+	$HUD.add_child(lobby)
 	lobby.connect_requested.connect(connect_room)
 	lobby.back.connect(back)
 	if block.build():
@@ -71,6 +75,25 @@ func _ready() -> void:
 	else:
 		lobby.show_form("The Cell Block map could not load.")
 		lobby.form.hide()
+
+
+func _on_focus_lost() -> void:
+	controls.clear()
+	voice.set_talking(false)
+
+
+func _voice_allowed() -> bool:
+	return online != null and not role.is_empty() and str(view.get("mode", "play")) == "play"
+
+
+func _send_voice(data: PackedByteArray) -> void:
+	if _voice_allowed():
+		online.send_audio(data)
+
+
+func _receive_voice(data: PackedByteArray) -> void:
+	if _voice_allowed():
+		voice.receive(data)
 
 
 func connect_room(url: String, code: String) -> void:
@@ -83,6 +106,7 @@ func connect_room(url: String, code: String) -> void:
 		lobby.show_code(value)
 	)
 	online.snapshot.connect(apply_view)
+	online.audio.connect(_receive_voice)
 	online.failed.connect(leave_room)
 	online.connect_room(url, code)
 
@@ -92,6 +116,8 @@ func leave_room(message := "") -> void:
 		online.close()
 	online = null
 	controls.clear()
+	voice.reset()
+	block.local_talking = false
 	view.clear()
 	role = ""
 	room_code = ""
@@ -105,8 +131,7 @@ func leave_room(message := "") -> void:
 		partner_avatar.hide()
 	block.update_dynamic({})
 	sfx.reset_steps()
-	if inv_panel:
-		inv_panel.hide()
+	prison_hud.hide()
 	if minigame_overlay:
 		minigame_overlay.hide()
 	if pause_overlay:
@@ -124,6 +149,7 @@ func back() -> void:
 
 
 func _exit_tree() -> void:
+	voice.reset()
 	if online:
 		online.close()
 
@@ -153,6 +179,10 @@ func _input(event: InputEvent) -> void:
 				leave_room()
 		else:
 			back()
+		get_viewport().set_input_as_handled()
+	elif key == KEY_V and not role.is_empty():
+		var can_talk := str(view.get("mode", "play")) == "play"
+		voice.set_talking(event.pressed and can_talk)
 		get_viewport().set_input_as_handled()
 	elif key == KEY_F2 and event.pressed:
 		sfx.muted = not sfx.muted
@@ -189,8 +219,7 @@ func apply_view(next: Dictionary) -> void:
 		camera.zoom = Vector2(target_zoom, target_zoom)
 		camera.position = local_avatar.position
 		camera.reset_smoothing()
-		if inv_panel:
-			inv_panel.show()
+		prison_hud.show()
 		lobby.hide()
 	var prev_view := view
 	var prev_mode := str(prev_view.get("mode", "play"))
@@ -198,6 +227,8 @@ func apply_view(next: Dictionary) -> void:
 	if not prev_view.is_empty() and next.type != "ready":
 		sfx.compare_views(prev_view, next)
 	var cur_mode := str(next.get("mode", "play"))
+	if cur_mode != "play" and voice.talking:
+		voice.set_talking(false)
 	if prev_mode == "won" and cur_mode == "play" and local_avatar:
 		local_avatar.position = block.world_position(next.position)
 		camera.position = local_avatar.position
@@ -243,6 +274,8 @@ func _process(delta: float) -> void:
 	var crouched := bool(hud.get("crouching", false))
 	var heavy := not str(hud.get("bulky", "")).is_empty()
 	block.animate_character(local_avatar, block.world_position(view.position), delta, heavy, crouched)
+	block.local_talking = voice.talking
+	prison_hud.update_voice_live(voice.talking, voice.level, voice.status, voice.receiving)
 	sfx.update_footsteps(local_avatar.position / CellBlockMap.TILE, delta, crouched, heavy)
 	var tunnel: Dictionary = view.get("tunnel", {})
 	sfx.update_digging(delta, bool(tunnel.get("digging", false)) and str(view.get("mode", "play")) != "won", str(tunnel.get("mode", "fast")))
@@ -250,7 +283,14 @@ func _process(delta: float) -> void:
 	var z_val := lerpf(camera.zoom.x, target_zoom, clampf(delta * 10.0, 0.0, 1.0))
 	camera.zoom = Vector2(z_val, z_val)
 	if partner_avatar and partner_avatar.visible and view.has("partner"):
-		block.animate_character(partner_avatar, block.world_position(view.partner), delta)
+		var pinfo: Dictionary = view.get("partner_info", {})
+		block.animate_character(
+			partner_avatar,
+			block.world_position(view.partner),
+			delta,
+			not str(pinfo.get("bulky", "")).is_empty(),
+			bool(pinfo.get("crouching", false))
+		)
 	for id_var in prisoners:
 		var pid: String = str(id_var)
 		var pnode: Node2D = prisoners[pid]
@@ -289,12 +329,14 @@ func update_hud() -> void:
 		contact_parts.append("MEAL ALIBI %ds" % int(ceil(float(hud.get("meal_alibi", 0.0)))))
 	if bool(view.get("brawl", {}).get("active", false)):
 		contact_parts.append("CANTEEN BRAWL!")
+	var power: Dictionary = view.get("power", {})
+	if bool(power.get("blackout", false)):
+		contact_parts.append("BLACKOUT %ds" % int(ceil(float(power.get("remaining", 0.0)))))
 	if int(view.get("captures", 0)) > 0:
 		contact_parts.append("Captures: %d" % int(view.get("captures", 0)))
 	if contact_parts.is_empty():
 		contact_parts.append("Top-down overview active")
 	contact.text = "  ·  ".join(contact_parts)
-	_update_inventory_hud(hud)
 	var tunnel: Dictionary = view.get("tunnel", {})
 	var tun_open := bool(tunnel.get("open", false))
 	var tun_stage := int(tunnel.get("stage", 0))
@@ -361,6 +403,7 @@ func update_hud() -> void:
 	var prompt := str(hud.get("prompt", ""))
 	if not prompt.is_empty() and not (hud.in_cell and hud.near_door):
 		hints.append(prompt)
+	var action_hints := hints.duplicate()
 	var bag_parts := PackedStringArray()
 	var inv_list: Array = hud.get("inventory", [])
 	for entry_var in inv_list:
@@ -372,101 +415,35 @@ func update_hud() -> void:
 	if not bag_parts.is_empty():
 		hints.append("Carry: " + ", ".join(bag_parts))
 	if navigator and not hud.clue.is_empty() and not view.reunited:
-		hints.append("Tattoo  " + symbol_caption(hud.clue))
+		var clue_txt := "Tattoo  " + symbol_caption(hud.clue)
+		hints.append(clue_txt)
+		action_hints.append(clue_txt)
 	if not hud.received.is_empty():
-		hints.append("Received  " + symbol_caption(hud.received))
+		var rec_txt := "Received  " + symbol_caption(hud.received)
+		hints.append(rec_txt)
+		action_hints.append(rec_txt)
 	if hud.signal_menu:
-		hints.append("Send 1 △   2 ○   3 □   4 NOW")
+		var sig_txt := "Send 1 △   2 ○   3 □   4 NOW"
+		hints.append(sig_txt)
+		action_hints.append(sig_txt)
 	elif not hud.feedback.is_empty():
 		hints.append(hud.feedback)
+		action_hints.append(hud.feedback)
 	if hints.is_empty():
+		var fallback := ""
 		if view.sector == "courtyard":
-			hints.append("The crate stacks block line of sight")
+			fallback = "The crate stacks block line of sight"
 		elif view.reunited:
-			hints.append("Ringed tiles mark places to regroup and signal")
+			fallback = "Ringed tiles mark places to regroup and signal"
 		elif "A" in view.doors:
-			hints.append("Both players must reach the lower corridor")
+			fallback = "Both players must reach the lower corridor"
 		else:
-			hints.append("Use M to read your tattoo" if navigator else "Find the panel in your gallery")
+			fallback = "Use M to read your tattoo" if navigator else "Find the panel in your gallery"
+		hints.append(fallback)
+		action_hints.append(fallback)
 	status.text = "    ·    ".join(hints)
-
-
-func _build_inventory_hud() -> void:
-	inv_panel = PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.055, 0.09, 0.12, 0.90)
-	style.border_color = Color(0.33, 0.47, 0.50, 0.95)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(6)
-	style.set_content_margin_all(10)
-	inv_panel.add_theme_stylebox_override("panel", style)
-	inv_panel.position = Vector2(960.0, 90.0)
-	inv_panel.custom_minimum_size = Vector2(296.0, 0.0)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
-	inv_panel.add_child(vbox)
-
-	var title := Label.new()
-	title.text = "INVENTORY"
-	title.add_theme_font_size_override("font_size", 14)
-	title.modulate = Color("86b3bd")
-	vbox.add_child(title)
-
-	inv_slots.clear()
-	for i in 2:
-		var slot := Label.new()
-		slot.text = "Pocket %d:  Empty" % (i + 1)
-		slot.add_theme_font_size_override("font_size", 15)
-		slot.modulate = Color("8a9aa3")
-		vbox.add_child(slot)
-		inv_slots.append(slot)
-
-	bulky_slot = Label.new()
-	bulky_slot.text = "Heavy Load:  None"
-	bulky_slot.add_theme_font_size_override("font_size", 15)
-	bulky_slot.modulate = Color("8a9aa3")
-	vbox.add_child(bulky_slot)
-
-	status_slot = Label.new()
-	status_slot.text = "Favors: 0  ·  Buffs: None"
-	status_slot.add_theme_font_size_override("font_size", 13)
-	status_slot.modulate = Color("86b3bd")
-	vbox.add_child(status_slot)
-
-	inv_panel.hide()
-	$HUD.add_child(inv_panel)
-
-
-func _update_inventory_hud(hud: Dictionary) -> void:
-	if not inv_panel:
-		return
-	var inv_list: Array = hud.get("inventory", [])
-	for i in inv_slots.size():
-		if i < inv_list.size():
-			var entry: Dictionary = inv_list[i]
-			var tag := "[HIDDEN]" if bool(entry.get("concealed", false)) else "[%s]" % str(entry.get("category", "")).to_upper()
-			inv_slots[i].text = "Pocket %d:  %s %s" % [i + 1, str(entry.name), tag]
-			inv_slots[i].modulate = Color("8ef0c8") if bool(entry.get("concealed", false)) else Color("ffe082")
-		else:
-			inv_slots[i].text = "Pocket %d:  Empty" % (i + 1)
-			inv_slots[i].modulate = Color("7b8c96")
-	var bulky := str(hud.get("bulky", ""))
-	if bulky.is_empty():
-		bulky_slot.text = "Heavy Load:  None"
-		bulky_slot.modulate = Color("7b8c96")
-	else:
-		var fast_tag := "[+STR]" if float(hud.get("strength", 0.0)) > 0.0 else "[SLOW]"
-		bulky_slot.text = "Heavy Load:  %s %s" % [bulky, fast_tag]
-		bulky_slot.modulate = Color("8ef0c8") if float(hud.get("strength", 0.0)) > 0.0 else Color("ff8c5a")
-	var favors := int(hud.get("favors", 0))
-	var buffs := PackedStringArray()
-	if float(hud.get("strength", 0.0)) > 0.0:
-		buffs.append("STR %ds" % int(ceil(float(hud.get("strength", 0.0)))))
-	if float(hud.get("meal_alibi", 0.0)) > 0.0:
-		buffs.append("ALIBI %ds" % int(ceil(float(hud.get("meal_alibi", 0.0)))))
-	status_slot.text = "Favors: %d  ·  %s" % [favors, ", ".join(buffs) if not buffs.is_empty() else "No buffs"]
-	status_slot.modulate = Color("ffe082") if favors > 0 or not buffs.is_empty() else Color("7b8c96")
+	var hud_action := "" if not view.get("minigame", {}).is_empty() else "   ·   ".join(action_hints)
+	prison_hud.apply_state(view, role, room_code, sector.name, objective.text, hud_action, block.assets.items)
 
 
 func request_restart() -> void:

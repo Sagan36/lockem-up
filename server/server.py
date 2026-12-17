@@ -205,8 +205,20 @@ class CellBlockMatch(Match):
             await asyncio.wait_for(socket.send(json.dumps(view, separators=(",", ":"))), SEND_TIMEOUT)
 
     async def voice(self, role, packet, now):
-        # The 2D tutorial uses visual signals. Voice remains in the legacy mode.
-        return
+        if len(packet) != PCM.size:
+            raise ValueError("Invalid audio frame")
+        game = self.session
+        if game.mode != "play":
+            return
+        samples = PCM.unpack(packet)
+        if sum(s * s for s in samples) >= len(samples) * SILENCE_RMS**2:
+            self.controls[role].speaking_until = now + 0.16
+            self.last_activity = now
+        other = SMUG if role == NAV else NAV
+        clarity, _ = game.voice_clarity(role, other)
+        if clarity <= 0.0:
+            return
+        await self.sockets[other].send(bytes([max(1, round(255 * clarity))]) + packet)
 
 
 ROOM_TYPES = {"": Match, CELL_BLOCK_GAME: CellBlockMatch}
