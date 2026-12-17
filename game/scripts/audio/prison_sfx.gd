@@ -1,0 +1,309 @@
+extends Node
+
+# Juicy procedural 16-bit PCM SFX for the Cell Block prison.
+# Synthesizes footsteps, heavy prison doors, pickups, drops, stashes,
+# distractors, keypad feedback, signals, guard alerts, and routine bells.
+
+const RATE := 22050
+var muted := false
+var players := {}
+var rng := RandomNumberGenerator.new()
+var step_timer := 0.0
+var prev_pos := Vector3.ZERO
+var has_prev_pos := false
+
+
+func _ready() -> void:
+	rng.randomize()
+	_register("step_normal", _synth_step(135.0, 0.065, 0.45), -14.0)
+	_register("step_crouch", _synth_step(95.0, 0.055, 0.25), -20.0)
+	_register("step_heavy", _synth_step(78.0, 0.105, 0.65), -10.0)
+	_register("door_open", _synth_door(), -9.0)
+	_register("pickup", _synth_chime([523.25, 659.25, 783.99], 0.055), -10.0)
+	_register("drop", _synth_thud(185.0, 72.0, 0.11), -11.0)
+	_register("stash", _synth_rustle(0.16), -12.0)
+	_register("distract", _synth_clatter(), -8.0)
+	_register("panel_click", _synth_chime([620.0], 0.04), -13.0)
+	_register("panel_accept", _synth_chime([440.0, 554.37, 659.25, 880.0], 0.075), -9.0)
+	_register("panel_error", _synth_buzz(190.0, 138.0, 0.22), -11.0)
+	_register("signal", _synth_chime([720.0, 980.0], 0.055), -12.0)
+	_register("guard_curious", _synth_chime([330.0, 440.0], 0.085), -11.0)
+	_register("guard_alert", _synth_chime([587.33, 880.0], 0.095), -8.0)
+	_register("capture", _synth_siren(0.45), -9.0)
+	_register("phase_bell", _synth_bell(0.55), -11.0)
+
+
+func _register(sfx_name: String, stream: AudioStreamWAV, vol_db: float) -> void:
+	var p := AudioStreamPlayer.new()
+	p.stream = stream
+	p.volume_db = vol_db
+	add_child(p)
+	players[sfx_name] = p
+
+
+func play(sfx_name: String, pitch_jitter := 0.0) -> void:
+	if muted or not players.has(sfx_name):
+		return
+	var p: AudioStreamPlayer = players[sfx_name]
+	p.pitch_scale = 1.0 + rng.randf_range(-pitch_jitter, pitch_jitter) if pitch_jitter > 0.0 else 1.0
+	p.play()
+
+
+func reset_steps() -> void:
+	has_prev_pos = false
+	step_timer = 0.0
+
+
+func update_footsteps(pos: Vector3, delta: float, is_crouched: bool, is_heavy: bool) -> void:
+	if not has_prev_pos:
+		prev_pos = pos
+		has_prev_pos = true
+		return
+	var dist := Vector2(pos.x - prev_pos.x, pos.z - prev_pos.z).length()
+	prev_pos = pos
+	var speed := dist / maxf(delta, 0.001)
+	if speed > 0.45:
+		step_timer -= delta
+		if step_timer <= 0.0:
+			if is_heavy:
+				play("step_heavy", 0.08)
+				step_timer = 0.46
+			elif is_crouched:
+				play("step_crouch", 0.10)
+				step_timer = 0.44
+			else:
+				play("step_normal", 0.12)
+				step_timer = 0.33
+	else:
+		step_timer = minf(step_timer, 0.06)
+
+
+func compare_views(old: Dictionary, now: Dictionary) -> void:
+	if muted or old.is_empty() or now.is_empty():
+		return
+
+	# Door opened
+	var old_doors: Array = old.get("doors", [])
+	var now_doors: Array = now.get("doors", [])
+	if now_doors.size() > old_doors.size():
+		play("door_open", 0.05)
+
+	# Capture
+	if int(now.get("captures", 0)) > int(old.get("captures", 0)):
+		play("capture")
+		return
+
+	# Routine phase transition bell
+	var old_phase := str(old.get("routine", {}).get("phase", ""))
+	var now_phase := str(now.get("routine", {}).get("phase", ""))
+	if not old_phase.is_empty() and old_phase != now_phase:
+		play("phase_bell")
+
+	var old_hud: Dictionary = old.get("hud", {})
+	var now_hud: Dictionary = now.get("hud", {})
+
+	# Panel state changes
+	var old_panel := str(old_hud.get("panel", ""))
+	var now_panel := str(now_hud.get("panel", ""))
+	if now_panel != old_panel:
+		if now_panel == "accepted":
+			play("panel_accept")
+		elif now_panel == "error":
+			play("panel_error")
+		elif now_panel == "active":
+			play("panel_click", 0.05)
+
+	# Inventory / bulky / stash changes
+	var old_inv: Array = old_hud.get("inventory", [])
+	var now_inv: Array = now_hud.get("inventory", [])
+	var old_bulky := str(old_hud.get("bulky", ""))
+	var now_bulky := str(now_hud.get("bulky", ""))
+	var now_fb := str(now_hud.get("feedback", ""))
+	var old_fb := str(old_hud.get("feedback", ""))
+
+	if now_inv.size() > old_inv.size() or (old_bulky.is_empty() and not now_bulky.is_empty()):
+		if now_fb.begins_with("Retrieved"):
+			play("stash", 0.06)
+		else:
+			play("pickup", 0.05)
+	elif now_inv.size() < old_inv.size() or (not old_bulky.is_empty() and now_bulky.is_empty()):
+		if now_fb.begins_with("Hid"):
+			play("stash", 0.06)
+		else:
+			play("drop", 0.07)
+
+	# Signal received or sent
+	if str(now_hud.get("received", "")) != str(old_hud.get("received", "")) and not str(now_hud.get("received", "")).is_empty():
+		play("signal", 0.04)
+	elif now_fb != old_fb:
+		if now_fb.begins_with("Sent "):
+			play("signal", 0.04)
+		elif now_fb.begins_with("Triggered "):
+			play("distract", 0.06)
+		elif now_fb.begins_with("No line") or now_fb.begins_with("Wrong") or now_fb.begins_with("Pocket"):
+			play("panel_error")
+
+	# Guard state escalation
+	var old_guards: Dictionary = old.get("guards", {})
+	var now_guards: Dictionary = now.get("guards", {})
+	for gid_var in now_guards:
+		var gid := str(gid_var)
+		var ns := str(now_guards[gid].get("state", "patrol"))
+		var os := str(old_guards.get(gid, {}).get("state", "patrol"))
+		if ns != os:
+			if ns in ["investigating", "frisking"] and os in ["patrol", "curious"]:
+				play("guard_alert", 0.04)
+			elif ns == "curious" and os == "patrol":
+				play("guard_curious", 0.05)
+
+
+# --- Waveform Synthesizers ---
+
+func _make_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	var data := PackedByteArray()
+	data.resize(samples.size() * 2)
+	for i in samples.size():
+		data.encode_s16(i * 2, int(clampf(samples[i], -1.0, 1.0) * 30000.0))
+	wav.data = data
+	return wav
+
+
+func _synth_step(freq: float, dur: float, noise_mix: float) -> AudioStreamWAV:
+	var n := int(RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var env := pow(1.0 - float(i) / float(n), 2.4)
+		var f := lerpf(freq * 1.4, freq * 0.55, float(i) / float(n))
+		var thump := sin(TAU * f * t)
+		var wn := rng.randf_range(-1.0, 1.0)
+		lp = lerpf(lp, wn, 0.25)
+		buf[i] = (thump * (1.0 - noise_mix) + lp * noise_mix) * env
+	return _make_wav(buf)
+
+
+func _synth_door() -> AudioStreamWAV:
+	var dur := 0.34
+	var n := int(RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var p := float(i) / float(n)
+		# Initial metallic latch clank (first 0.07s) + heavy sliding grate rumble
+		var clank := 0.0
+		if t < 0.07:
+			var ce := pow(1.0 - t / 0.07, 2.0)
+			clank = (sin(TAU * 420.0 * t) + 0.6 * sin(TAU * 710.0 * t)) * ce * 0.75
+		var slide_env := sin(PI * p) * 0.65
+		var wn := rng.randf_range(-1.0, 1.0)
+		lp = lerpf(lp, wn, 0.14)
+		var rumble := sin(TAU * lerpf(110.0, 68.0, p) * t) * 0.35 + lp * 0.65
+		buf[i] = clank + rumble * slide_env
+	return _make_wav(buf)
+
+
+func _synth_chime(notes: Array, note_dur: float) -> AudioStreamWAV:
+	var per := int(RATE * note_dur)
+	var buf := PackedFloat32Array()
+	buf.resize(per * notes.size())
+	for ni in notes.size():
+		var freq: float = float(notes[ni])
+		for j in per:
+			var t := float(j) / RATE
+			var p := float(j) / float(per)
+			var env := sin(PI * p) * (1.0 - 0.35 * p)
+			var tone := sin(TAU * freq * t) * 0.75 + sin(TAU * freq * 2.0 * t) * 0.25
+			buf[ni * per + j] = tone * env
+	return _make_wav(buf)
+
+
+func _synth_thud(f0: float, f1: float, dur: float) -> AudioStreamWAV:
+	var n := int(RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var p := float(i) / float(n)
+		var env := pow(1.0 - p, 2.0)
+		var f := lerpf(f0, f1, p)
+		buf[i] = (sin(TAU * f * t) * 0.75 + rng.randf_range(-0.25, 0.25)) * env
+	return _make_wav(buf)
+
+
+func _synth_rustle(dur: float) -> AudioStreamWAV:
+	var n := int(RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lp := 0.0
+	for i in n:
+		var p := float(i) / float(n)
+		var env := sin(PI * p) * (0.6 + 0.4 * sin(p * TAU * 3.0))
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.18)
+		buf[i] = lp * env * 0.85
+	return _make_wav(buf)
+
+
+func _synth_clatter() -> AudioStreamWAV:
+	var dur := 0.38
+	var n := int(RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var hits := [0.0, 0.09, 0.20]
+	var freqs := [540.0, 410.0, 620.0]
+	for i in n:
+		var t := float(i) / RATE
+		var s := 0.0
+		for h in hits.size():
+			var dt: float = t - float(hits[h])
+			if dt >= 0.0 and dt < 0.14:
+				var e := pow(1.0 - dt / 0.14, 2.2)
+				s += (sin(TAU * float(freqs[h]) * dt) * 0.5 + sin(TAU * float(freqs[h]) * 1.47 * dt) * 0.3 + rng.randf_range(-0.2, 0.2)) * e
+		buf[i] = s * 0.7
+	return _make_wav(buf)
+
+
+func _synth_buzz(f0: float, f1: float, dur: float) -> AudioStreamWAV:
+	var n := int(RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var p := float(i) / float(n)
+		var f := f0 if p < 0.5 else f1
+		var env := sin(PI * p)
+		var sq := 1.0 if sin(TAU * f * t) >= 0.0 else -1.0
+		buf[i] = (sq * 0.35 + sin(TAU * f * t) * 0.45) * env
+	return _make_wav(buf)
+
+
+func _synth_siren(dur: float) -> AudioStreamWAV:
+	var n := int(RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var p := float(i) / float(n)
+		var f := lerpf(520.0, 210.0, p)
+		var env := sin(PI * p)
+		buf[i] = (sin(TAU * f * t) * 0.65 + sin(TAU * f * 1.5 * t) * 0.25) * env
+	return _make_wav(buf)
+
+
+func _synth_bell(dur: float) -> AudioStreamWAV:
+	var n := int(RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var p := float(i) / float(n)
+		var env := pow(1.0 - p, 1.8)
+		var s := sin(TAU * 494.0 * t) * 0.55 + sin(TAU * 988.0 * t) * 0.28 + sin(TAU * 1480.0 * t) * 0.14
+		buf[i] = s * env
+	return _make_wav(buf)

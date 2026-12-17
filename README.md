@@ -2,7 +2,7 @@
 
 A two-player online stealth escape in development. The playable 2D Cell Block starts with two prisoners in separate cells. Finding each other and opening the shared corridor are the first steps towards escaping the prison.
 
-**Getting started on `dev`:** see the [team's setup and play guide (Português)](docs/COMO_EXECUTAR.md) for cloning the project, starting the server and testing with two clients.
+See the [team's setup and play guide (Português)](docs/COMO_EXECUTAR.md) for cloning the project, starting the server and testing with two clients.
 
 ## Play the 2D cell block prototype
 
@@ -13,7 +13,9 @@ Start the room server and open one game instance per player. The game opens dire
 3. The Navigator reads the tattoo with **M** and sends the symbol with **C**, then **1 / 2 / 3**. The Smuggler walks to the panel, presses **E**, and enters the received symbol with **1 / 2 / 3**.
 4. Take the gates at the bottom of both galleries and meet in the lower corridor. When both players arrive, the courtyard gate opens. Walk south to enter the courtyard. The gate stays open for the return trip.
 5. Try going around opposite sides of the crate stacks. Your partner disappears from your view and signals stop when the crates block your line of sight.
-6. Follow the marked path along the south side of the courtyard to the mess hall. Return through the same doorway or press **Esc** to leave the room.
+6. Head south from the courtyard. The Library is to the west, the Mess Hall in the middle and Security to the east. Continue through the Library to the Director's Office. Press **E** by the notes to read them.
+7. Open the Maintenance door from the Mess Hall or the Storage door from Security with **E**. Maintenance and Storage connect to each other and to the Perimeter. Either coastal path leads to the shoreline. Walk east along the coast to inspect the abandoned boat at the Dock.
+8. Return to the cell block through the doors you opened. Ringed tiles mark places to regroup and signal. The Library shortcut and Service Exit are restricted during this tour.
 
 ## Run from Rider
 

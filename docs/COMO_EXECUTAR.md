@@ -1,6 +1,6 @@
 # Como executar o Lock’em Up
 
-Este guia é para o protótipo 2D da branch `dev`. Cada sala tem dois jogadores, o Navigator e o Smuggler. Se os três quiserem testar juntos, façam rodízio entre as partidas.
+Este guia é para o protótipo 2D. Cada sala tem dois jogadores, o Navigator e o Smuggler. Se os três quiserem testar juntos, façam rodízio entre as partidas.
 
 Se você já tem o projeto aberto e o servidor rodando, vá direto para [Jogar sozinho como os dois jogadores](#jogar-sozinho-como-os-dois-jogadores).
 
@@ -16,6 +16,8 @@ cd lockem-up
 ```
 
 Se já tiver um clone, rode `git switch dev` e `git pull --ff-only` na raiz do repositório, com as suas alterações locais já guardadas.
+
+Para testar a planta do M1, abra a branch `feat/courtyard-mess-hall` e execute tanto o servidor como os dois clientes a partir dessa branch.
 
 ## 2. Iniciar o servidor de salas
 
@@ -71,6 +73,13 @@ Você pode fazer o percurso do bloco de celas até o pátio com **um teclado**, 
 3. Troque para o **Smuggler**, vá até o painel, pressione **E** e escolha o símbolo recebido. Isso abre os dois portões no fim das galerias.
 4. Leve um personagem por vez ao corredor inferior. Deixe o primeiro esperando no corredor enquanto traz o segundo. Quando os dois estiverem lá, a porta do pátio abre. Passe os dois pela porta para concluir o percurso.
 
+### Volta completa pela prisão no M1
+
+1. No lado sul do pátio, a biblioteca fica à esquerda, o refeitório ao centro e a segurança à direita. Atravesse a biblioteca para chegar à direção. Use **E** perto dos avisos para ler a nota da biblioteca e a planta da ilha.
+2. Entre na manutenção pelo refeitório ou no depósito pela segurança. As duas portas abrem com **E** e ficam abertas para os dois jogadores. A manutenção e o depósito têm uma passagem direta entre si.
+3. Saia pelo perímetro e desça por um dos acessos à costa. Siga até ao cais e use **E** junto ao barco para o inspecionar. Os círculos no chão assinalam pontos onde a dupla pode voltar a reunir-se e trocar sinais.
+4. Volte por um dos acessos abertos ao pátio e suba pelo corredor até ao bloco de celas. O atalho da biblioteca e a saída de serviço estão marcados como restritos.
+
 ## Jogar em computadores diferentes
 
 Quem hospeda inicia o servidor e um túnel, conforme as [instruções de jogo pela internet](../README.md#play-with-a-friend-over-the-internet), e envia a URL pública `https://` ou `wss://` ao outro jogador. Os dois usam essa mesma URL no lobby. O Navigator escolhe **Create room** e compartilha o código. O Smuggler digita o código e escolhe **Join room**.
@@ -98,5 +107,9 @@ Para testar o jogo com dois clientes automatizados, mantenha o servidor da etapa
 ```sh
 godot --headless --path game --script res://tests/cell_block_playthrough.gd
 ```
+
+Na branch `feat/courtyard-mess-hall`, este teste percorre o mapa v5 com o protocolo `cell-block-1`. Cria uma sala local, abre o pátio pelo tutorial, visita todos os setores com os dois clientes e volta ao bloco. Também verifica sinalização, oclusão, abertura de portas, acesso restrito e leitura de avisos.
+
+A verificação do M1 em Windows com Godot 4.8 passou este percurso e os 23 testes Python. A visita ao cais termina com o regresso à prisão. A interação com o barco nesta versão apresenta o estado do casco e a pista sobre a madeira.
 
 Os comandos de verificação e empacotamento também estão no [README](../README.md#verify-and-package).

@@ -6,8 +6,8 @@ This file records external assets and other sourced material used in Lock’em U
 
 | Asset | Project use | Creator and source | License | Project changes |
 | --- | --- | --- | --- | --- |
-| Man | `game/assets/quaternius/man.glb` is the Navigator model. The game uses `Man_Idle` and `Man_Walk`. | Quaternius. [Asset page](https://poly.pizza/m/HMnuH5geEG) · [GLB download](https://static.poly.pizza/3746be88-6799-4817-929b-6bc067c47caa.glb) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Godot scales the model, gives it a teal shirt, and loops the two clips. The source GLB is unchanged. |
-| Casual Character | `game/assets/quaternius/casual.glb` is the Smuggler model. The game uses `Idle` and `Walk`. | Quaternius. [Asset page](https://poly.pizza/m/kZ3DmIoGip) · [GLB download](https://static.poly.pizza/90a9e2d4-053f-42f1-99a2-8f5e1180ea7f.glb) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Godot scales the model, gives it an orange shirt, and loops the two clips. The source GLB is unchanged. |
+| Man | `game/assets/quaternius/man.glb` is the Navigator model (and Guard/Prisoner base in `cell_block_map.gd` and `wing.gd`). The game uses `Man_Idle` and `Man_Walk`. | Quaternius. [Asset page](https://poly.pizza/m/HMnuH5geEG) · [GLB download](https://static.poly.pizza/3746be88-6799-4817-929b-6bc067c47caa.glb) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Godot scales the model, applies role/uniform material overrides, adds a procedural guard cap and `crouch.gd` modifier, and loops the two clips. The source GLB is unchanged. |
+| Casual Character | `game/assets/quaternius/casual.glb` is the Smuggler model in `cell_block_map.gd` and `wing.gd`. The game uses `Idle` and `Walk`. | Quaternius. [Asset page](https://poly.pizza/m/kZ3DmIoGip) · [GLB download](https://static.poly.pizza/90a9e2d4-053f-42f1-99a2-8f5e1180ea7f.glb) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Godot scales the model, applies role material overrides and `crouch.gd` modifier, and loops the two clips. The source GLB is unchanged. |
 
 ## Prison Complex Builder
 

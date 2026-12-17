@@ -1,9 +1,9 @@
 {
-  "version": 4,
+  "version": 5,
   "layout": [
     "#####################################",
     "#.....#.....#.....#.....#.....#.....#",
-    "#.....#.....#.....#.....#.....#.....#",
+    "#.OOO.#.OOO.#.OOO.#.OOO.#.OOO.#.OOO.#",
     "#.....#.....#.....#.....#.....#.....#",
     "#.....#.....#.....#.....#.....#.....#",
     "#.....#.....#.....#.....#.....#.....#",
@@ -30,23 +30,201 @@
     "#ccccccccccccccccyyccccccccccccccccc#",
     "#ccccccccccccccccyyccccccccccccccccc#",
     "#ccccccccccccccccyyccccccccccccccccc#",
-    "#################hh##################",
-    "          #fffffffffffffff#          ",
-    "          #fffffffffffffff#          ",
-    "          #fTTTTfffffTTTTf#          ",
-    "          #fffffffffffffff#          ",
-    "          #fTTTTfffffTTTTf#          ",
-    "          #fffffffffffffff#          ",
-    "          #ffffKKKKKKKffff#          ",
-    "          #fffffffffffffff#          ",
-    "          #################          "
+    "####ll###########hh############qq####",
+    "#bbbbbbbbb#fffffffffffffff#ggggggggg#",
+    "#bbbbbbbbb#fffffffffffffff#ggggggggg#",
+    "#bFFbbbbbb#fTTTTfffffTTTTf#gLLLggggg#",
+    "#bbbbbbFFb#fffffffffffffff#ggggggggg#",
+    "#bbbbbbbbb#fTTTTfffffTTTTf#ggggggggg#",
+    "#bFFbbbbbb#fffffffffffffff#ggggggUUg#",
+    "#bbbbbbbbb#ffffKKKKKKKffff#ggggggggg#",
+    "#bbbbbTTTb#fffffffffffffff#ggggggggg#",
+    "#bbbbbbbbb#######MM############DD####",
+    "#bbbbbbbbbJaaaaaaaaaaaaaaa#uuuuuuuuu#",
+    "#bbbbbbbbbJaaaaaaaaaaaaaaa#uuuuuuuuu#",
+    "#bbbbbbbbb#aUUUaaaaaaaaaaa#uXXXuuuuu#",
+    "####rr#####aaaaaaaaaaaaaaa#uuuuuuuuu#",
+    "#iiiiiiiii#aaaaaaaaaaXXaaa#uuuuuuuuu#",
+    "#iiiiiiiii#aaaaaaaaaaXXaaa#uuuuuuXXu#",
+    "#iiiiiiiii#aaLLLaaaaaaaaaaduuuuuuuuu#",
+    "#iLLLiiiii#aaaaaaaaaaaaaaaduuuuuuuuu#",
+    "#iiiiiiiii#aaaaaaaaaaaaaaa#uUUuuuuuu#",
+    "#iiiiiiiii#aaaaaaaaaaaaaaa#uuuuuuuuu#",
+    "###############pp#############ee#####",
+    "#vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv#",
+    "#vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvS",
+    "#vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvS",
+    "#vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv#",
+    "########kk############jj#############",
+    "~~~~#ooooooooooooooooooooooooooo#~~~~",
+    "~~~~#oooooooXXoooooooooooooXXooo#~~~~",
+    "~~~~#oooooooXXoooooooooooooooooo#~~~~",
+    "~~~~#ooooooooooooooooooooooooooo#~~~~",
+    "~~~~#ooooooooooooooooooooooooooo#~~~~",
+    "~~~~#################wwww########~~~~",
+    "~~~~~~~~~~~~~~~~~~~~~wwww~~~~~~~~~~~~",
+    "~~~~~~~~~~~~~~~~~~~~~wwww~~~~~~~~~~~~",
+    "~~~~~~~~~~~~~~~~~~~~~wwww~~~~~~~~~~~~",
+    "~~~~~~~~~~~~~~~~~~~~~wwwwQQQQ~~~~~~~~",
+    "~~~~~~~~~~~~~~~~~~~~~wwwwQQQQ~~~~~~~~",
+    "~~~~~~~~~~~~~~~~~~~~~wwww~~~~~~~~~~~~",
+    "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
   ],
-  "spawns": { "Navigator": [3.5, 3.5], "Smuggler": [33.5, 3.5] },
-  "starting_doors": { "Navigator": "n", "Smuggler": "s" },
+  "spawns": {
+    "Navigator": [3.5, 3.5],
+    "Smuggler": [33.5, 3.5]
+  },
+  "starting_doors": {
+    "Navigator": "n",
+    "Smuggler": "s"
+  },
   "prisoners": {
     "left_inner": [9.5, 4.5],
     "left_outer": [15.5, 4.5],
     "right_inner": [21.5, 4.5],
     "right_outer": [27.5, 4.5]
+  },
+  "sectors": {
+    "cell_block": {"name": "Cell Block", "tiles": ".:=|+PnsAB", "guide": "The lower gates lead to the courtyard", "anchor": [16.5, 12.5]},
+    "corridor": {"name": "Corridor", "tiles": "mY", "guide": "The courtyard gate stays open after reunion", "anchor": [17.5, 16.5]},
+    "courtyard": {"name": "Courtyard", "tiles": "cy", "guide": "South to Library (west), Mess Hall (centre), Security (east)", "anchor": [17.5, 26.5]},
+    "mess_hall": {"name": "Mess Hall", "tiles": "fh", "guide": "Courtyard north / Maintenance south", "anchor": [17.5, 33.5]},
+    "library": {"name": "Library", "tiles": "blJ", "guide": "Courtyard north / Director's Office south", "anchor": [5.5, 36.5]},
+    "director": {"name": "Director's Office", "tiles": "ir", "guide": "Inspect the island plan / Library north", "anchor": [5.5, 45.5]},
+    "security": {"name": "Security", "tiles": "gq", "guide": "Courtyard north / Storage south", "anchor": [31.5, 34.5]},
+    "maintenance": {"name": "Maintenance", "tiles": "aM", "guide": "Mess Hall north / Storage east / Perimeter south", "anchor": [17.5, 46.5]},
+    "storage": {"name": "Storage", "tiles": "uDd", "guide": "Security north / Maintenance west / Perimeter south", "anchor": [30.5, 45.5]},
+    "perimeter": {"name": "Perimeter", "tiles": "vpeS", "guide": "Take either marked path south to the coast", "anchor": [16.5, 52.5]},
+    "coast": {"name": "Coast", "tiles": "okj", "guide": "Follow the shoreline east to the dock", "anchor": [8.5, 58.5]},
+    "dock": {"name": "Dock", "tiles": "w", "guide": "Abandoned boat / Return north along the dock", "anchor": [22.5, 64.5]}
+  },
+  "doors": {
+    "n": {"id": "n", "name": "Navigator's Cell", "access": "tutorial"},
+    "s": {"id": "s", "name": "Smuggler's Cell", "access": "tutorial"},
+    "A": {"id": "A", "name": "West Gallery Gate", "access": "tutorial"},
+    "B": {"id": "B", "name": "East Gallery Gate", "access": "tutorial"},
+    "Y": {"id": "Y", "name": "Courtyard Gate", "access": "tutorial"},
+    "h": {"id": "mess_entry", "name": "Mess Hall", "access": "passage"},
+    "l": {"id": "library_entry", "name": "Library", "access": "passage"},
+    "q": {"id": "security_entry", "name": "Security", "access": "passage"},
+    "r": {"id": "director_entry", "name": "Director's Office", "access": "passage"},
+    "M": {"id": "maintenance_door", "name": "Maintenance", "access": "manual"},
+    "D": {"id": "storage_door", "name": "Storage", "access": "manual"},
+    "d": {"id": "storage_link", "name": "Maintenance / Storage", "access": "passage"},
+    "p": {"id": "perimeter_west", "name": "Perimeter", "access": "passage"},
+    "e": {"id": "perimeter_east", "name": "Perimeter", "access": "passage"},
+    "J": {"id": "library_shortcut", "name": "Library / Maintenance", "access": "restricted"},
+    "S": {"id": "service_exit", "name": "Service Exit", "access": "restricted"},
+    "k": {"id": "coast_west", "name": "Coast West", "access": "passage"},
+    "j": {"id": "coast_east", "name": "Dock Path", "access": "passage"}
+  },
+  "points": {
+    "reunion": {"kind": "checkpoint", "at": [17.5, 16.5]},
+    "library_sign": {"kind": "sign", "at": [5.0, 27.5], "label": "LIBRARY"},
+    "mess_sign": {"kind": "sign", "at": [18.0, 27.5], "label": "MESS HALL"},
+    "security_sign": {"kind": "sign", "at": [32.0, 27.5], "label": "SECURITY"},
+    "director_sign": {"kind": "sign", "at": [5.0, 41.5], "label": "DIRECTOR"},
+    "maintenance_sign": {"kind": "sign", "at": [18.0, 39.5], "label": "MAINTENANCE"},
+    "storage_sign": {"kind": "sign", "at": [32.0, 39.5], "label": "STORAGE"},
+    "perimeter_sign": {"kind": "sign", "at": [16.0, 50.5], "label": "PERIMETER"},
+    "coast_sign": {"kind": "sign", "at": [9.0, 55.5], "label": "COAST"},
+    "dock_sign": {"kind": "sign", "at": [23.0, 59.5], "label": "DOCK"},
+    "yard_contact": {"kind": "contact", "at": [18.5, 26.5]},
+    "mess_west_watch": {"kind": "contact", "at": [15.5, 31.5]},
+    "mess_east_watch": {"kind": "contact", "at": [20.5, 31.5]},
+    "coast_rendezvous": {"kind": "contact", "at": [8.5, 58.5]},
+    "library_note": {"kind": "inspect", "at": [6.5, 36.5], "label": "Maintenance note", "text": "Maintenance is south of the mess hall. Its library shortcut is locked."},
+    "island_plan": {"kind": "inspect", "at": [4.5, 45.5], "label": "Island plan", "text": "From the perimeter, follow the east coast path to the old dock."},
+    "old_boat": {"kind": "inspect", "at": [24.5, 64.5], "label": "Abandoned boat", "text": "The hull is damaged. The storage room has timber."}
+  },
+  "patrols": {
+    "corridor_guard": [[16.5, 12.5], [16.5, 15.5], [17.5, 19.5], [16.5, 26.5], [17.5, 35.5]],
+    "service_guard": [[31.5, 25.5], [31.5, 34.5], [31.5, 40.5], [30.5, 45.5], [30.5, 51.5], [17.5, 52.5]]
+  },
+  "guards": [
+    {
+      "id": "gallery_west",
+      "name": "Gallery Officer",
+      "sector": "cell_block",
+      "speed": 2.3,
+      "vision_range": 6.5,
+      "fov_deg": 82.0,
+      "hearing_range": 7.0,
+      "pause": 1.8,
+      "waypoints": [[6.5, 8.5], [14.5, 8.5], [14.5, 12.5], [6.5, 12.5]]
+    },
+    {
+      "id": "gallery_east",
+      "name": "East Wing Officer",
+      "sector": "cell_block",
+      "speed": 2.3,
+      "vision_range": 6.5,
+      "fov_deg": 82.0,
+      "hearing_range": 7.0,
+      "pause": 1.8,
+      "waypoints": [[30.5, 8.5], [22.5, 8.5], [22.5, 12.5], [30.5, 12.5]]
+    },
+    {
+      "id": "courtyard_patrol",
+      "name": "Yard Warden",
+      "sector": "courtyard",
+      "speed": 2.5,
+      "vision_range": 7.5,
+      "fov_deg": 88.0,
+      "hearing_range": 8.0,
+      "pause": 1.5,
+      "waypoints": [[17.5, 19.5], [17.5, 26.5], [26.5, 26.5], [26.5, 19.5]]
+    },
+    {
+      "id": "mess_patrol",
+      "name": "Canteen Guard",
+      "sector": "mess_hall",
+      "speed": 2.2,
+      "vision_range": 6.5,
+      "fov_deg": 85.0,
+      "hearing_range": 7.5,
+      "pause": 2.0,
+      "waypoints": [[12.5, 31.5], [23.5, 31.5], [23.5, 37.5], [12.5, 37.5]]
+    },
+    {
+      "id": "security_patrol",
+      "name": "Security Patrol",
+      "sector": "security",
+      "speed": 2.6,
+      "vision_range": 7.0,
+      "fov_deg": 85.0,
+      "hearing_range": 8.0,
+      "pause": 1.4,
+      "waypoints": [[31.5, 31.5], [31.5, 37.5], [31.5, 45.5], [18.5, 45.5], [18.5, 51.5], [31.5, 51.5]]
+    }
+  ],
+  "items": [
+    {"id": "copper_wire", "name": "Copper Wire", "category": "concealable", "position": [6.5, 12.5]},
+    {"id": "metal_spoon", "name": "Metal Spoon", "category": "concealable", "position": [14.5, 33.5]},
+    {"id": "service_key", "name": "Service Key", "category": "discreet", "position": [31.5, 33.5]},
+    {"id": "boat_timber", "name": "Boat Timber", "category": "bulky", "position": [32.5, 43.5]}
+  ],
+  "stashes": [
+    {"id": "nav_mattress", "name": "Cell Mattress", "position": [3.5, 3.3], "capacity": 2},
+    {"id": "smug_mattress", "name": "Cell Mattress", "position": [33.5, 3.3], "capacity": 2}
+  ],
+  "pass_throughs": [
+    {"id": "gallery_bars", "name": "Gallery Bars", "position": [18.5, 10.5]}
+  ],
+  "distractors": [
+    {"id": "laundry_cart", "name": "Laundry Cart", "position": [12.5, 12.5], "radius": 7.0, "duration": 6.0, "cooldown": 14.0},
+    {"id": "tray_rack", "name": "Tray Rack", "position": [22.5, 34.5], "radius": 8.0, "duration": 6.0, "cooldown": 15.0},
+    {"id": "air_compressor", "name": "Air Compressor", "position": [15.5, 44.5], "radius": 8.5, "duration": 7.0, "cooldown": 16.0}
+  ],
+  "ambient_masks": [
+    {"id": "kitchen_hood", "name": "Kitchen Exhaust", "position": [18.5, 35.5], "radius": 5.5, "cycle": 16.0, "active": 7.0},
+    {"id": "boiler_hum", "name": "Boiler Hum", "position": [19.5, 47.5], "radius": 6.0, "cycle": 18.0, "active": 8.0}
+  ],
+  "acoustics": {
+    "wall": 0.3,
+    "bars": 0.85,
+    "closed_door": 0.4,
+    "open_door": 1.0,
+    "cover": 0.6
   }
 }

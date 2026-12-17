@@ -26,8 +26,8 @@ MAX_ROOMS = 64
 INVITE_TIMEOUT = 600
 IDLE_TIMEOUT = 900
 SEND_TIMEOUT = 3
-HELD = ("left", "right", "up", "down", "crouch", "use")
-PRESSED = ("map", "signal", "use", *SIGNALS)
+HELD = ("left", "right", "up", "down", "crouch", "use", "focus")
+PRESSED = ("map", "signal", "use", "drop", "blend", *SIGNALS)
 PCM = struct.Struct("<320h")  # 20 ms of signed mono PCM at 16 kHz.
 SILENCE_RMS = 0.003 * 32767  # Same threshold as the microphone in voice.gd.
 

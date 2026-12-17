@@ -125,7 +125,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         for socket in (host, guest):
             ready = await receive(socket)
             self.assertEqual((ready["type"], ready["game"]), ("ready", CELL_BLOCK_GAME))
-            self.assertNotIn("partner", ready)
+            self.assertIn("partner", ready)
 
 
 class ProximityTests(unittest.IsolatedAsyncioTestCase):
