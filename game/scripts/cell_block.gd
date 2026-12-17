@@ -32,6 +32,9 @@ var target_zoom := DEFAULT_ZOOM
 var inv_panel: PanelContainer
 var inv_slots: Array[Label] = []
 var bulky_slot: Label
+var victory_overlay: ColorRect
+var victory_route_label: Label
+var victory_stats_label: Label
 
 @onready var block: CellBlockMap = $Block
 @onready var camera: Camera2D = $Block/Camera2D
@@ -53,6 +56,7 @@ func _ready() -> void:
 	add_child(sfx)
 	$HUD.add_child(lobby)
 	_build_inventory_hud()
+	_build_victory_overlay()
 	lobby.connect_requested.connect(connect_room)
 	lobby.back.connect(back)
 	if block.build():
@@ -96,6 +100,8 @@ func leave_room(message := "") -> void:
 	sfx.reset_steps()
 	if inv_panel:
 		inv_panel.hide()
+	if victory_overlay:
+		victory_overlay.hide()
 	lobby.show_form(message)
 
 
@@ -127,6 +133,9 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif key == KEY_F2 and event.pressed:
 		sfx.muted = not sfx.muted
+		get_viewport().set_input_as_handled()
+	elif key == KEY_R and event.pressed and str(view.get("mode", "play")) == "won":
+		request_restart()
 		get_viewport().set_input_as_handled()
 	elif not role.is_empty():
 		controls.handle(key, event.pressed, role)
@@ -161,9 +170,21 @@ func apply_view(next: Dictionary) -> void:
 			inv_panel.show()
 		lobby.hide()
 	var prev_view := view
+	var was_won := str(prev_view.get("mode", "play")) == "won"
 	view = next
 	if not prev_view.is_empty() and next.type != "ready":
 		sfx.compare_views(prev_view, next)
+	var is_won := str(next.get("mode", "play")) == "won"
+	if was_won and not is_won and local_avatar:
+		local_avatar.position = block.world_position(next.position)
+		camera.position = local_avatar.position
+		camera.reset_smoothing()
+		sfx.reset_steps()
+	if victory_overlay:
+		if is_won:
+			_show_victory(next.get("victory", {}))
+		else:
+			victory_overlay.hide()
 	var panel: String = next.hud.get("panel", "accepted" if "A" in next.doors else "idle")
 	block.update_props(next.doors, panel)
 	block.update_dynamic(next)
@@ -195,6 +216,8 @@ func _process(delta: float) -> void:
 	var heavy := not str(hud.get("bulky", "")).is_empty()
 	block.animate_character(local_avatar, block.world_position(view.position), delta, heavy, crouched)
 	sfx.update_footsteps(local_avatar.position / CellBlockMap.TILE, delta, crouched, heavy)
+	var tunnel: Dictionary = view.get("tunnel", {})
+	sfx.update_digging(delta, bool(tunnel.get("digging", false)) and str(view.get("mode", "play")) != "won", str(tunnel.get("mode", "fast")))
 	camera.position = local_avatar.position
 	var z_val := lerpf(camera.zoom.x, target_zoom, clampf(delta * 10.0, 0.0, 1.0))
 	camera.zoom = Vector2(z_val, z_val)
@@ -238,8 +261,21 @@ func update_hud() -> void:
 		contact_parts.append("Top-down overview active")
 	contact.text = "  ·  ".join(contact_parts)
 	_update_inventory_hud(hud)
-	if hud.in_cell:
+	var tunnel: Dictionary = view.get("tunnel", {})
+	var tun_open := bool(tunnel.get("open", false))
+	var tun_stage := int(tunnel.get("stage", 0))
+	var tun_stages := int(tunnel.get("stages", 3))
+	var tun_ready: Array = tunnel.get("ready", [])
+	if str(view.get("mode", "play")) == "won":
+		objective.text = "Escaped together! Press R to play again"
+	elif tun_open and role in tun_ready:
+		objective.text = "Wait for your partner at the coastal tunnel exit (%d/2)" % tun_ready.size()
+	elif tun_open:
+		objective.text = "Tunnel open! Crawl through the cell hole to escape together"
+	elif hud.in_cell and not view.reunited:
 		objective.text = "Leave your cell"
+	elif tun_stage > 0:
+		objective.text = "Finish digging the cell tunnel (%d/%d) with the Metal Spoon" % [tun_stage, tun_stages]
 	elif view.reunited:
 		objective.text = sector.guide
 	elif view.sector == "corridor":
@@ -369,6 +405,90 @@ func _update_inventory_hud(hud: Dictionary) -> void:
 	else:
 		bulky_slot.text = "Heavy Load:  %s [SLOW]" % bulky
 		bulky_slot.modulate = Color("ff8c5a")
+
+
+func request_restart() -> void:
+	controls.clear()
+	controls.menu = "restart"
+
+
+func _build_victory_overlay() -> void:
+	victory_overlay = ColorRect.new()
+	victory_overlay.color = Color(0.035, 0.06, 0.09, 0.82)
+	victory_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	victory_overlay.add_child(center)
+
+	var card := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.07, 0.11, 0.15, 0.96)
+	style.border_color = Color("5fe3ae")
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(28)
+	card.add_theme_stylebox_override("panel", style)
+	card.custom_minimum_size = Vector2(520.0, 0.0)
+	center.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	card.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "ESCAPED TOGETHER!"
+	title.add_theme_font_size_override("font_size", 32)
+	title.modulate = Color("6ef5b8")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+
+	victory_route_label = Label.new()
+	victory_route_label.text = "Route: Spoon & Tunnel"
+	victory_route_label.add_theme_font_size_override("font_size", 20)
+	victory_route_label.modulate = Color("f2ebd9")
+	victory_route_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(victory_route_label)
+
+	victory_stats_label = Label.new()
+	victory_stats_label.text = ""
+	victory_stats_label.add_theme_font_size_override("font_size", 17)
+	victory_stats_label.modulate = Color("a6bcc4")
+	victory_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(victory_stats_label)
+
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 18)
+	vbox.add_child(buttons)
+
+	var replay_btn := Button.new()
+	replay_btn.text = "Play Again (R)"
+	replay_btn.custom_minimum_size = Vector2(180.0, 42.0)
+	replay_btn.pressed.connect(request_restart)
+	buttons.add_child(replay_btn)
+
+	var lobby_btn := Button.new()
+	lobby_btn.text = "Leave Room (Esc)"
+	lobby_btn.custom_minimum_size = Vector2(180.0, 42.0)
+	lobby_btn.pressed.connect(leave_room)
+	buttons.add_child(lobby_btn)
+
+	victory_overlay.hide()
+	$HUD.add_child(victory_overlay)
+
+
+func _show_victory(info: Dictionary) -> void:
+	var route_name := str(info.get("route_name", "Spoon & Tunnel"))
+	var elapsed := int(round(float(info.get("elapsed", 0.0))))
+	@warning_ignore("integer_division")
+	var mins := elapsed / 60
+	var secs := elapsed % 60
+	var caps := int(info.get("captures", 0))
+	var stages := int(info.get("stages", 3))
+	victory_route_label.text = "Route: %s" % route_name
+	victory_stats_label.text = "Time  %02d:%02d   ·   Captures  %d   ·   Tunnel  %d/%d" % [mins, secs, caps, stages, stages]
+	victory_overlay.show()
 
 
 func symbol_caption(symbol: String) -> String:

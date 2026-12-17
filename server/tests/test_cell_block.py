@@ -254,3 +254,97 @@ class CellBlockTests(unittest.TestCase):
         game.emit_noise((22.5, 34.5), 6.0, "test_masked")
         self.assertTrue(game.noises[-1]["masked"])
         self.assertLess(game.noises[-1]["radius"], 3.0)
+
+    def test_tunnel_digging_paces_pause_and_capture_preservation(self):
+        game = CellBlockSession()
+        n = game.players[NAV]
+        n.x, n.z = game.tunnel["entry"]
+
+        # Without the spoon, holding use makes zero digging progress.
+        for _ in range(20):
+            game.tick({NAV: {"held": ["use"]}})
+        self.assertEqual(game.tunnel_stage, 0)
+        self.assertEqual(game.tunnel_stage_progress, 0.0)
+
+        # Pick up Metal Spoon and return to dig spot.
+        n.x, n.z = 14.5, 33.5
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertIn("metal_spoon", game.inventory[NAV])
+        n.x, n.z = game.tunnel["entry"]
+
+        # Quiet dig (Q+E) emits small noise and advances slower than fast dig (E).
+        for _ in range(30):
+            game.tick({NAV: {"held": ["use", "crouch"]}})
+        quiet_progress = game.tunnel_stage_progress
+        self.assertGreater(quiet_progress, 0.0)
+        self.assertTrue(any(noise["kind"] == "dig_quiet" and noise["radius"] <= 2.25 for noise in game.noises))
+
+        # Releasing use preserves partial progress.
+        game.tick({})
+        self.assertAlmostEqual(game.tunnel_stage_progress, quiet_progress)
+
+        # Fast dig (E standing) advances faster and emits louder noise.
+        game.noises.clear()
+        game.tunnel_noise_cd = 0
+        for _ in range(30):
+            game.tick({NAV: {"held": ["use"]}})
+        fast_delta = game.tunnel_stage_progress - quiet_progress
+        self.assertGreater(fast_delta, quiet_progress * 1.5)
+        self.assertTrue(any(noise["kind"] == "dig_fast" and noise["radius"] >= 6.0 for noise in game.noises))
+
+        # Complete stage 1, start stage 2, then suffer capture: stage 1 stays saved, partial stage 2 resets.
+        for _ in range(180):
+            game.tick({NAV: {"held": ["use"]}})
+            if game.tunnel_stage >= 1:
+                break
+        self.assertEqual(game.tunnel_stage, 1)
+        for _ in range(25):
+            game.tick({NAV: {"held": ["use"]}})
+        self.assertGreater(game.tunnel_stage_progress, 0.0)
+        game.capture("test")
+        self.assertEqual(game.tunnel_stage, 1)
+        self.assertEqual(game.tunnel_stage_progress, 0.0)
+
+    def test_tunnel_completion_joint_escape_and_restart(self):
+        game = CellBlockSession()
+        n, s = game.players[NAV], game.players[SMUG]
+        game.reunited = True
+        game.open_doors.update("nsABY")
+
+        # Give spoon to Navigator and dig all 3 stages to open the tunnel.
+        n.x, n.z = 14.5, 33.5
+        game.tick({NAV: {"press": ["use"]}})
+        n.x, n.z = game.tunnel["entry"]
+        for _ in range(700):
+            game.tick({NAV: {"held": ["use"]}})
+            if game.tunnel_open:
+                break
+        self.assertTrue(game.tunnel_open)
+        self.assertEqual(game.items["metal_spoon"]["state"], "used")
+        self.assertNotIn("metal_spoon", game.inventory[NAV])
+
+        # First player crawls through to coast -> still waiting (1/2), not won yet.
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(n.pos, game.tunnel["exit"])
+        self.assertEqual(game.mode, "play")
+        self.assertEqual(game.tunnel_ready, [NAV])
+
+        # First player can crawl back to cell -> ready drops to 0.
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(n.pos, game.tunnel["entry"])
+        self.assertEqual(game.tunnel_ready, [])
+
+        # Both crawl through -> joint victory freezes simulation.
+        s.x, s.z = game.tunnel["entry"]
+        game.tick({NAV: {"press": ["use"]}, SMUG: {"press": ["use"]}})
+        self.assertEqual(game.mode, "won")
+        self.assertEqual(game.victory["route"], "tunnel")
+        self.assertEqual(game.view(NAV)["mode"], "won")
+
+        # Shared restart resets everything cleanly.
+        game.tick({"menu": "restart"})
+        self.assertEqual(game.mode, "play")
+        self.assertEqual(game.victory, {})
+        self.assertEqual(game.tunnel_stage, 0)
+        self.assertFalse(game.tunnel_open)
+        self.assertEqual(game.items["metal_spoon"]["state"], "world")

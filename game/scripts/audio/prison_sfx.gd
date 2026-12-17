@@ -9,6 +9,7 @@ var muted := false
 var players := {}
 var rng := RandomNumberGenerator.new()
 var step_timer := 0.0
+var dig_timer := 0.0
 var prev_pos := Vector2.ZERO
 var has_prev_pos := false
 
@@ -31,6 +32,11 @@ func _ready() -> void:
 	_register("guard_alert", _synth_chime([587.33, 880.0], 0.095), -8.0)
 	_register("capture", _synth_siren(0.45), -9.0)
 	_register("phase_bell", _synth_bell(0.55), -11.0)
+	_register("dig_quiet", _synth_dig(0.11, 0.35), -16.0)
+	_register("dig_fast", _synth_dig(0.14, 0.80), -9.0)
+	_register("stage_done", _synth_chime([440.0, 659.25, 880.0], 0.085), -8.0)
+	_register("tunnel_crawl", _synth_thud(145.0, 52.0, 0.28), -9.0)
+	_register("victory", _synth_chime([440.0, 554.37, 659.25, 880.0, 1108.73, 1318.51], 0.095), -7.0)
 
 
 func _register(sfx_name: String, stream: AudioStreamWAV, vol_db: float) -> void:
@@ -52,6 +58,21 @@ func play(sfx_name: String, pitch_jitter := 0.0) -> void:
 func reset_steps() -> void:
 	has_prev_pos = false
 	step_timer = 0.0
+	dig_timer = 0.0
+
+
+func update_digging(delta: float, is_digging: bool, mode: String) -> void:
+	if not is_digging:
+		dig_timer = 0.0
+		return
+	dig_timer -= delta
+	if dig_timer <= 0.0:
+		if mode == "quiet":
+			play("dig_quiet", 0.14)
+			dig_timer = 0.62
+		else:
+			play("dig_fast", 0.12)
+			dig_timer = 0.40
 
 
 func update_footsteps(pos: Vector2, delta: float, is_crouched: bool, is_heavy: bool) -> void:
@@ -82,11 +103,22 @@ func compare_views(old: Dictionary, now: Dictionary) -> void:
 	if muted or old.is_empty() or now.is_empty():
 		return
 
+	# Victory fanfare
+	if str(now.get("mode", "play")) == "won" and str(old.get("mode", "play")) != "won":
+		play("victory")
+		return
+
 	# Door opened
 	var old_doors: Array = old.get("doors", [])
 	var now_doors: Array = now.get("doors", [])
 	if now_doors.size() > old_doors.size():
 		play("door_open", 0.05)
+
+	# Tunnel stage complete or tunnel opened
+	var old_tun: Dictionary = old.get("tunnel", {})
+	var now_tun: Dictionary = now.get("tunnel", {})
+	if int(now_tun.get("stage", 0)) > int(old_tun.get("stage", 0)) or (bool(now_tun.get("open", false)) and not bool(old_tun.get("open", false))):
+		play("stage_done")
 
 	# Capture
 	if int(now.get("captures", 0)) > int(old.get("captures", 0)):
@@ -140,6 +172,8 @@ func compare_views(old: Dictionary, now: Dictionary) -> void:
 			play("signal", 0.04)
 		elif now_fb.begins_with("Triggered "):
 			play("distract", 0.06)
+		elif now_fb.begins_with("Emerged at") or now_fb.begins_with("Returned to the cell"):
+			play("tunnel_crawl", 0.05)
 		elif now_fb.begins_with("No line") or now_fb.begins_with("Wrong") or now_fb.begins_with("Pocket"):
 			play("panel_error")
 
@@ -306,4 +340,20 @@ func _synth_bell(dur: float) -> AudioStreamWAV:
 		var env := pow(1.0 - p, 1.8)
 		var s := sin(TAU * 494.0 * t) * 0.55 + sin(TAU * 988.0 * t) * 0.28 + sin(TAU * 1480.0 * t) * 0.14
 		buf[i] = s * env
+	return _make_wav(buf)
+
+
+func _synth_dig(dur: float, grit: float) -> AudioStreamWAV:
+	var n := int(RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var p := float(i) / float(n)
+		var env := sin(PI * p) * pow(1.0 - p, 0.9)
+		var wn := rng.randf_range(-1.0, 1.0)
+		lp = lerpf(lp, wn, 0.22)
+		var scrape := sin(TAU * lerpf(240.0, 110.0, p) * t) * 0.45 + (wn * 0.55 + lp * 0.45) * grit
+		buf[i] = scrape * env * 0.85
 	return _make_wav(buf)

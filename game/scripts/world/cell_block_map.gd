@@ -33,6 +33,8 @@ var dynamic_state := {}
 var guard_nodes := {}
 var item_nodes := {}
 var distractor_nodes := {}
+var tunnel_entry_node: Node2D
+var tunnel_exit_node: Node2D
 var anim_time := 0.0
 var target_phase := "free_time"
 
@@ -693,6 +695,10 @@ func update_dynamic(next: Dictionary) -> void:
 			(in_var as Node2D).hide()
 		for dn_var in distractor_nodes.values():
 			(dn_var as Node2D).hide()
+		if tunnel_entry_node:
+			tunnel_entry_node.hide()
+		if tunnel_exit_node:
+			tunnel_exit_node.hide()
 		return
 
 	var routine: Dictionary = next.get("routine", {})
@@ -814,6 +820,81 @@ func update_dynamic(next: Dictionary) -> void:
 		dicon.modulate = Color("ffe082") if bool(dist.get("active", false)) else (Color.WHITE if float(dist.get("cooldown", 0.0)) <= 0.0 else Color("8a9aa3"))
 		dnode.show()
 
+	# Update Tunnel Entry & Coastal Exit visuals
+	if next.has("tunnel"):
+		_update_tunnel_nodes(next["tunnel"])
+
+
+func _update_tunnel_nodes(tunnel: Dictionary) -> void:
+	if not tunnel_entry_node:
+		tunnel_entry_node = Node2D.new()
+		tunnel_entry_node.z_index = 14
+		var sp := Sprite2D.new()
+		sp.name = "Sprite"
+		sp.scale = Vector2(0.82, 0.82)
+		tunnel_entry_node.add_child(sp)
+		var lbl := Label.new()
+		lbl.name = "Tag"
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.size = Vector2(140.0, 18.0)
+		lbl.position = Vector2(-70.0, 22.0)
+		tunnel_entry_node.add_child(lbl)
+		add_child(tunnel_entry_node)
+
+	if not tunnel_exit_node:
+		tunnel_exit_node = Node2D.new()
+		tunnel_exit_node.z_index = 14
+		var sp2 := Sprite2D.new()
+		sp2.name = "Sprite"
+		sp2.scale = Vector2(0.88, 0.88)
+		tunnel_exit_node.add_child(sp2)
+		var lbl2 := Label.new()
+		lbl2.name = "Tag"
+		lbl2.add_theme_font_size_override("font_size", 12)
+		lbl2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl2.size = Vector2(170.0, 20.0)
+		lbl2.position = Vector2(-85.0, 26.0)
+		tunnel_exit_node.add_child(lbl2)
+		add_child(tunnel_exit_node)
+
+	var is_open := bool(tunnel.get("open", false))
+	var stage := int(tunnel.get("stage", 0))
+	var stages := int(tunnel.get("stages", 3))
+	tunnel_entry_node.position = world_position(tunnel.entry)
+	var esp: Sprite2D = tunnel_entry_node.get_node("Sprite")
+	var elbl: Label = tunnel_entry_node.get_node("Tag")
+	if is_open:
+		esp.texture = assets.props["tunnel_open"]
+		elbl.text = "TUNNEL OPEN [E]"
+		elbl.modulate = Color("6ef5b8")
+	elif stage == 0:
+		esp.texture = assets.props["tunnel_mark"]
+		elbl.text = "DIG SPOT (0/%d)" % stages
+		elbl.modulate = Color("d9ceb8")
+	elif stage == 1:
+		esp.texture = assets.props["tunnel_stage1"]
+		elbl.text = "TUNNEL (%d/%d)" % [stage, stages]
+		elbl.modulate = Color("f2d06b")
+	else:
+		esp.texture = assets.props["tunnel_stage2"]
+		elbl.text = "TUNNEL (%d/%d)" % [stage, stages]
+		elbl.modulate = Color("ffa85c")
+	tunnel_entry_node.show()
+
+	tunnel_exit_node.position = world_position(tunnel.exit)
+	var xsp: Sprite2D = tunnel_exit_node.get_node("Sprite")
+	var xlbl: Label = tunnel_exit_node.get_node("Tag")
+	var ready_list: Array = tunnel.get("ready", [])
+	if is_open:
+		xsp.texture = assets.props["tunnel_open"]
+		xlbl.text = "ESCAPE EXIT (%d/2)" % ready_list.size()
+		xlbl.modulate = Color("6ef5b8")
+	else:
+		xsp.texture = assets.props["tunnel_exit_closed"]
+		xlbl.text = ""
+	tunnel_exit_node.show()
+
 
 func _draw_dynamic_overlay(canvas: Node2D) -> void:
 	if dynamic_state.is_empty():
@@ -888,6 +969,29 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 		var has_item := not str(pt.get("item", "")).is_empty()
 		var pcol := Color("ffe082") if has_item else Color("6ed4bc")
 		canvas.draw_arc(world_position(pt.pos), 19.0, 0.0, TAU, 20, pcol, 2.6)
+
+	# 6. Tunnel digging progress bar & coastal escape rendezvous circle
+	if dynamic_state.has("tunnel"):
+		var tunnel: Dictionary = dynamic_state["tunnel"]
+		var entry := world_position(tunnel.entry)
+		var is_open := bool(tunnel.get("open", false))
+		var progress := float(tunnel.get("progress", 0.0))
+		var digging := bool(tunnel.get("digging", false))
+		if not is_open and (progress > 0.001 or digging):
+			var bar_w := 68.0
+			var bar_h := 10.0
+			var rect := Rect2(entry + Vector2(-bar_w * 0.5, -36.0), Vector2(bar_w, bar_h))
+			canvas.draw_rect(rect.grow(2.0), INK)
+			canvas.draw_rect(rect, Color("20282e"))
+			var fill_col := Color("58e0c0") if str(tunnel.get("mode", "")) == "quiet" else Color("ffae42")
+			canvas.draw_rect(Rect2(rect.position, Vector2(bar_w * clampf(progress, 0.0, 1.0), bar_h)), fill_col)
+		if is_open:
+			var exit_pos := world_position(tunnel.exit)
+			var ready_count: int = (tunnel.get("ready", []) as Array).size()
+			var r_px := 2.4 * TILE
+			var pulse := 0.16 + 0.07 * sin(anim_time * 4.0)
+			canvas.draw_circle(exit_pos, r_px, Color(0.28, 0.92, 0.62, pulse if ready_count > 0 else 0.10))
+			canvas.draw_arc(exit_pos, r_px, 0.0, TAU, 36, Color(0.42, 0.96, 0.72, 0.90), 3.0)
 
 
 func world_position(coords: Array) -> Vector2:

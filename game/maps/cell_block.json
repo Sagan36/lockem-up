@@ -220,6 +220,12 @@
     {"id": "kitchen_hood", "name": "Kitchen Exhaust", "position": [18.5, 35.5], "radius": 5.5, "cycle": 16.0, "active": 7.0},
     {"id": "boiler_hum", "name": "Boiler Hum", "position": [19.5, 47.5], "radius": 6.0, "cycle": 18.0, "active": 8.0}
   ],
+  "tunnel": {
+    "entry": [1.6, 4.8],
+    "exit": [8.5, 58.5],
+    "required_item": "metal_spoon",
+    "stages": 3
+  },
   "acoustics": {
     "wall": 0.3,
     "bars": 0.85,

@@ -347,6 +347,11 @@ func _build_props() -> void:
 	props["panel_active"] = _make_panel(Color("f2cc5a"))
 	props["panel_error"] = _make_panel(Color("e8564a"))
 	props["panel_accepted"] = _make_panel(Color("4fd992"))
+	props["tunnel_mark"] = _make_tunnel_sprite(0)
+	props["tunnel_stage1"] = _make_tunnel_sprite(1)
+	props["tunnel_stage2"] = _make_tunnel_sprite(2)
+	props["tunnel_open"] = _make_tunnel_sprite(3)
+	props["tunnel_exit_closed"] = _make_tunnel_exit_closed()
 
 
 func _make_bed() -> ImageTexture:
@@ -650,6 +655,46 @@ func _make_panel(screen: Color) -> ImageTexture:
 	_fill_rrect(img, 11, 10, 26, 16, 2, screen, INK, 1.8)
 	for kx in [14, 22, 30]:
 		_fill_rect(img, float(kx), 31, 4, 5, Color("dce5e8"))
+	return _tex(img)
+
+
+func _make_tunnel_sprite(stage: int) -> ImageTexture:
+	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	if stage == 0:
+		# Subtle cracked weak tile marker in the cell floor
+		_fill_rrect(img, 10, 10, 44, 44, 4, Color(0.24, 0.22, 0.19, 0.25), Color("595046"), 2.0)
+		_draw_seg(img, Vector2(18, 22), Vector2(36, 34), 2.2, Color("38312a"))
+		_draw_seg(img, Vector2(36, 34), Vector2(46, 26), 1.8, Color("38312a"))
+		_draw_seg(img, Vector2(30, 30), Vector2(24, 45), 1.8, Color("38312a"))
+	elif stage == 1:
+		# Stage 1: cracked pit + small dirt rim
+		_fill_ellipse(img, 32, 32, 22, 19, Color("7d5c3e"), INK, 2.4)
+		_fill_ellipse(img, 32, 33, 13, 10, Color("38291d"), INK, 2.0)
+		for p in [Vector2(16, 20), Vector2(48, 24), Vector2(20, 46), Vector2(45, 44)]:
+			_fill_circle(img, p.x, p.y, 3.2, Color("9c7854"), INK, 1.2)
+	elif stage == 2:
+		# Stage 2: deep excavation hole + wooden shoring plank
+		_fill_ellipse(img, 32, 32, 26, 23, Color("6e4f34"), INK, 2.6)
+		_fill_ellipse(img, 32, 32, 18, 15, Color("201812"), INK, 2.2)
+		_fill_rrect(img, 14, 16, 36, 6, 1, Color("b0804f"), INK, 1.8)
+		_fill_rrect(img, 14, 42, 36, 6, 1, Color("b0804f"), INK, 1.8)
+	else:
+		# Stage 3 (OPEN): iconic Prison Architect escape tunnel shaft with ladder!
+		_fill_ellipse(img, 32, 32, 28, 26, Color("6b4c32"), INK, 2.8)
+		_fill_ellipse(img, 32, 32, 21, 19, Color("111214"), INK, 2.4)
+		# Wooden ladder descending into the tunnel shaft
+		_draw_seg(img, Vector2(24, 15), Vector2(24, 49), 4.0, Color("c4925c"))
+		_draw_seg(img, Vector2(40, 15), Vector2(40, 49), 4.0, Color("c4925c"))
+		for ry in [21.0, 29.0, 37.0, 45.0]:
+			_draw_seg(img, Vector2(24, ry), Vector2(40, ry), 3.2, Color("d9ad77"))
+	return _tex(img)
+
+
+func _make_tunnel_exit_closed() -> ImageTexture:
+	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	_fill_ellipse(img, 32, 32, 20, 16, Color(0.62, 0.50, 0.34, 0.55), Color("7a6140"), 1.8)
 	return _tex(img)
 
 

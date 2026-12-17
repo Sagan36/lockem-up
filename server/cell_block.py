@@ -39,6 +39,9 @@ FRISK_TICKS = int(1.4 * HZ)
 FRISK_GRACE_TICKS = int(4.0 * HZ)
 MASK_NOISE_FACTOR = 0.45
 MAX_POCKET_ITEMS = 2
+DIG_FAST_SECONDS = 3.0
+DIG_QUIET_SECONDS = 6.0
+TUNNEL_EXIT_RADIUS = 2.4
 
 
 class Point(NamedTuple):
@@ -140,6 +143,12 @@ def validate_map(data):
         not 0 <= value <= 1 for value in acoustics.values()
     ):
         raise ValueError("Invalid prison acoustics")
+    tunnel = data.get("tunnel")
+    if tunnel is not None:
+        for key in ("entry", "exit"):
+            pos = tunnel[key]
+            if not free(pos) or floor_cell(pos) not in connected:
+                raise ValueError(f"Invalid or disconnected tunnel {key}")
 
 
 class Guard:
@@ -185,19 +194,17 @@ class Guard:
 
 class CellBlockSession:
     def __init__(self):
-        data = load_map()
-        self.layout = data["layout"]
-        self.map_version = data["version"]
-        self.spawns = {role: tuple(data["spawns"][role]) for role in ROLES}
-        self.starting_doors = data["starting_doors"]
-        self.prisoners = data["prisoners"]
-        self.doors = data["doors"]
-        self.acoustics = data["acoustics"]
-        self.sectors = {tile: name for name, sector in data["sectors"].items() for tile in sector["tiles"]}
-        self.inspections = {name: point["at"] for name, point in data["points"].items()
+        self._map_data = load_map()
+        self.layout = self._map_data["layout"]
+        self.map_version = self._map_data["version"]
+        self.spawns = {role: tuple(self._map_data["spawns"][role]) for role in ROLES}
+        self.starting_doors = self._map_data["starting_doors"]
+        self.prisoners = self._map_data["prisoners"]
+        self.doors = self._map_data["doors"]
+        self.acoustics = self._map_data["acoustics"]
+        self.sectors = {tile: name for name, sector in self._map_data["sectors"].items() for tile in sector["tiles"]}
+        self.inspections = {name: point["at"] for name, point in self._map_data["points"].items()
                             if point["kind"] == "inspect"}
-        self.reading = {}
-        self.players = {role: Player(*self.spawns[role]) for role in ROLES}
         self.door_cells = {mark: [] for mark in self.doors}
         for z, line in enumerate(self.layout):
             for x, tile in enumerate(line):
@@ -205,8 +212,22 @@ class CellBlockSession:
                     self.door_cells[tile].append((x + 0.5, z + 0.5))
                 elif tile == "P":
                     self.panel_position = (x + 0.5, z + 0.5)
+        tunnel_spec = self._map_data.get("tunnel")
+        self.tunnel = {
+            "entry": tuple(float(v) for v in tunnel_spec["entry"]),
+            "exit": tuple(float(v) for v in tunnel_spec["exit"]),
+            "required_item": str(tunnel_spec["required_item"]),
+            "stages": int(tunnel_spec.get("stages", 3)),
+        } if tunnel_spec else None
+        self.reset_match()
+
+    def reset_match(self):
+        data = self._map_data
+        self.reading = {}
+        self.players = {role: Player(*self.spawns[role]) for role in ROLES}
         self.open_doors = {door["id"] for door in self.doors.values() if door["access"] == "passage"}
         self.mode = "play"
+        self.victory = {}
         self.clue = random.choice(SYMBOLS)
         self.tattoo_open = False
         self.clue_delivered = False
@@ -214,6 +235,16 @@ class CellBlockSession:
         self.reunited = False
         self.ticks = 0
         self.captures = 0
+
+        # Tunnel escape route state.
+        self.tunnel_stage = 0
+        self.tunnel_stage_progress = 0.0
+        self.tunnel_open = False
+        self.tunnel_digger = ""
+        self.tunnel_mode = ""
+        self.tunnel_noise_cd = 0
+        self.tunnel_traversed = set()
+        self.tunnel_ready = []
 
         # Tier 1 player state extensions.
         self.crouching = {role: False for role in ROLES}
@@ -516,6 +547,31 @@ class CellBlockSession:
             return self.items[item_id]
         return None
 
+    def has_item(self, role, item_id):
+        return item_id in self.inventory[role] or self.bulky[role] == item_id
+
+    def consume_item(self, role, item_id):
+        if item_id in self.inventory[role]:
+            self.inventory[role].remove(item_id)
+        elif self.bulky[role] == item_id:
+            self.bulky[role] = ""
+        if item_id in self.items:
+            self.items[item_id]["state"] = "used"
+            self.items[item_id]["holder"] = ""
+
+    def near_tunnel_entry(self, role):
+        return bool(self.tunnel) and math.dist(self.players[role].pos, self.tunnel["entry"]) <= REACH
+
+    def near_tunnel_exit(self, role):
+        return bool(self.tunnel) and math.dist(self.players[role].pos, self.tunnel["exit"]) <= REACH
+
+    def _sync_carried_positions(self, role):
+        pos = self.players[role].pos
+        for item_id in self.inventory[role]:
+            self.items[item_id]["position"] = pos
+        if self.bulky[role]:
+            self.items[self.bulky[role]]["position"] = pos
+
     # --- Movement & Actions ---
 
     def is_being_frisked(self, role):
@@ -587,6 +643,21 @@ class CellBlockSession:
         if self.near_starting_door(role):
             self.open_doors.add(self.doors[self.starting_doors[role]]["id"])
             return
+        if self.tunnel and self.tunnel_open:
+            other = SMUG if role == NAV else NAV
+            if self.near_tunnel_entry(role):
+                player.x, player.z = self.tunnel["exit"]
+                self._sync_carried_positions(role)
+                self.tunnel_traversed.add(role)
+                player.feedback = "Emerged at the coast · wait for your partner"
+                self.players[other].feedback = f"{role} reached the coastal exit!"
+                return
+            if self.near_tunnel_exit(role):
+                player.x, player.z = self.tunnel["entry"]
+                self._sync_carried_positions(role)
+                self.tunnel_traversed.discard(role)
+                player.feedback = "Returned to the cell via tunnel"
+                return
         if role == SMUG and self.near_panel() and self.panel != "accepted":
             if not player.received:
                 player.feedback = "Receive a signal before using the panel"
@@ -774,10 +845,16 @@ class CellBlockSession:
         for pt in self.pass_throughs.values():
             pt["item"] = ""
         for item in self.items.values():
-            if item["state"] != "stashed":
+            if item["state"] not in ("stashed", "used"):
                 item["state"] = "world"
                 item["holder"] = ""
                 item["position"] = item["origin"]
+        self.tunnel_stage_progress = 0.0
+        self.tunnel_digger = ""
+        self.tunnel_mode = ""
+        self.tunnel_noise_cd = 0
+        self.tunnel_traversed.clear()
+        self.tunnel_ready = []
         for guard in self.guards:
             guard.reset()
         self.noises.clear()
@@ -879,9 +956,83 @@ class CellBlockSession:
                         guard.wp_index = (guard.wp_index + 1) % len(guard.waypoints)
                         guard.pause_ticks = guard.pause_duration
 
+    # --- Tunnel Digging & Joint Escape ---
+
+    def update_tunnel(self, inputs):
+        if not self.tunnel:
+            return
+        if self.tunnel_noise_cd > 0:
+            self.tunnel_noise_cd -= 1
+        if self.tunnel_open:
+            self.tunnel_digger = ""
+            self.tunnel_mode = ""
+            ready = [
+                role for role in ROLES
+                if role in self.tunnel_traversed
+                and math.dist(self.players[role].pos, self.tunnel["exit"]) <= TUNNEL_EXIT_RADIUS
+            ]
+            self.tunnel_ready = ready
+            if len(ready) == len(ROLES):
+                self.mode = "won"
+                self.victory = {
+                    "route": "tunnel",
+                    "route_name": "Spoon & Tunnel",
+                    "elapsed": round(self.ticks / HZ, 1),
+                    "captures": self.captures,
+                    "stages": self.tunnel["stages"],
+                }
+            return
+
+        req = self.tunnel["required_item"]
+        candidates = []
+        order = [self.tunnel_digger] + [r for r in ROLES if r != self.tunnel_digger] if self.tunnel_digger else list(ROLES)
+        for role in order:
+            held = inputs.get(role, {}).get("held", ())
+            if ("use" in held and not self.is_being_frisked(role)
+                    and not self.bulky[role] and self.near_tunnel_entry(role)
+                    and self.has_item(role, req)):
+                candidates.append((role, "quiet" if "crouch" in held else "fast"))
+        if not candidates:
+            self.tunnel_digger = ""
+            self.tunnel_mode = ""
+            return
+
+        digger, mode = candidates[0]
+        self.tunnel_digger = digger
+        self.tunnel_mode = mode
+        duration = DIG_QUIET_SECONDS if mode == "quiet" else DIG_FAST_SECONDS
+        self.tunnel_stage_progress += (1.0 / duration) / HZ
+        if self.tunnel_noise_cd <= 0:
+            if mode == "quiet":
+                self.emit_noise(self.tunnel["entry"], 2.2, "dig_quiet", maskable=True)
+                self.tunnel_noise_cd = int(1.4 * HZ)
+            else:
+                self.emit_noise(self.tunnel["entry"], 6.5, "dig_fast", maskable=True)
+                self.tunnel_noise_cd = int(0.85 * HZ)
+
+        if self.tunnel_stage_progress >= 1.0:
+            self.tunnel_stage += 1
+            self.tunnel_stage_progress = 0.0
+            if self.tunnel_stage >= self.tunnel["stages"]:
+                self.tunnel_open = True
+                self.tunnel_digger = ""
+                self.tunnel_mode = ""
+                self.consume_item(digger, req)
+                for p in self.players.values():
+                    p.feedback = "Tunnel complete! Press E at the hole to escape to the coast"
+            else:
+                for p in self.players.values():
+                    p.feedback = f"Tunnel stage {self.tunnel_stage}/{self.tunnel['stages']} complete (saved)"
+
     # --- Main Simulation Tick ---
 
     def tick(self, inputs):
+        if inputs.get("menu") == "restart":
+            self.reset_match()
+            return
+        if self.mode == "won":
+            return
+
         self.ticks += 1
         phase, _ = self.routine_state()
 
@@ -917,6 +1068,9 @@ class CellBlockSession:
             self.reunited = True
             self.open_doors.add("Y")
 
+        self.update_tunnel(inputs)
+        if self.mode == "won":
+            return
         self.update_guards(phase)
 
     # --- Contextual Prompt & Per-Role View ---
@@ -926,6 +1080,20 @@ class CellBlockSession:
             return "Hold still · guard frisking"
         if self.near_starting_door(role):
             return "E   Open cell door"
+        if self.tunnel:
+            if self.tunnel_open:
+                if self.near_tunnel_entry(role):
+                    return "E   Crawl through tunnel to coast"
+                if self.near_tunnel_exit(role):
+                    return f"E   Crawl back to cell  ·  Coastal exit ({len(self.tunnel_ready)}/2)"
+            elif self.near_tunnel_entry(role):
+                if self.tunnel_digger == role:
+                    pct = int(self.tunnel_stage_progress * 100)
+                    pace = "QUIET" if self.tunnel_mode == "quiet" else "FAST · LOUD"
+                    return f"Digging tunnel ({self.tunnel_stage}/{self.tunnel['stages']} · {pct}% · {pace})"
+                if self.has_item(role, self.tunnel["required_item"]):
+                    return f"Hold E   Dig fast (loud)  ·  Hold Q+E   Dig quiet ({self.tunnel_stage}/{self.tunnel['stages']})"
+                return f"Tunnel spot ({self.tunnel_stage}/{self.tunnel['stages']}) · bring Metal Spoon from Canteen"
         if role == SMUG and self.near_panel() and self.panel != "accepted":
             return "E   Open panel"
         pt = self.nearest_pass_through(role)
@@ -1079,6 +1247,8 @@ class CellBlockSession:
         result = {
             "game": GAME,
             "map_version": self.map_version,
+            "mode": self.mode,
+            "victory": self.victory,
             "role": role,
             "position": player.pos,
             "prisoners": visible_prisoners,
@@ -1100,5 +1270,18 @@ class CellBlockSession:
             "hud": hud,
             "sector": self.sectors.get(tile, "cell_block"),
         }
+        if self.tunnel:
+            result["tunnel"] = {
+                "entry": self.tunnel["entry"],
+                "exit": self.tunnel["exit"],
+                "stage": self.tunnel_stage,
+                "stages": self.tunnel["stages"],
+                "progress": round(self.tunnel_stage_progress, 3),
+                "open": self.tunnel_open,
+                "digging": bool(self.tunnel_digger),
+                "digger": self.tunnel_digger,
+                "mode": self.tunnel_mode,
+                "ready": list(self.tunnel_ready),
+            }
         result["partner"] = self.players[SMUG if role == NAV else NAV].pos
         return result
