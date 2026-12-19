@@ -13,6 +13,8 @@ var props := {}
 var characters := {}
 var items := {}
 var light_glow: ImageTexture
+var char_shadow: ImageTexture
+var guard_torch: ImageTexture
 
 
 func build_all() -> void:
@@ -765,6 +767,8 @@ func _make_tunnel_exit_closed() -> ImageTexture:
 # --- Prison Architect 1 Characters (Crisp 96x96 Vector/Ink Sprites) ---
 
 func _build_characters() -> void:
+	char_shadow = _make_char_shadow()
+	guard_torch = _make_guard_torch()
 	characters["Navigator"] = _make_character_set(Color("2fa891"), Color("217a69"), Color("e3b891"), Color("33261f"), false)
 	characters["Smuggler"] = _make_character_set(Color("e67d32"), Color("b85a1c"), Color("d9ad84"), Color("24201d"), false)
 	characters["Guard"] = _make_character_set(Color("244154"), Color("182d3b"), Color("e6bd95"), Color("162636"), true)
@@ -777,6 +781,25 @@ func _build_characters() -> void:
 	characters["hand_light"] = _make_hand(Color("e3b891"))
 	characters["hand_med"] = _make_hand(Color("d9ad84"))
 	characters["timber_carry"] = _make_timber_carry()
+
+
+func _make_char_shadow() -> ImageTexture:
+	var img := Image.create_empty(64, 32, false, Image.FORMAT_RGBA8)
+	_fill_ellipse(img, 32, 16, 27, 12, Color(0, 0, 0, 0.08))
+	_fill_ellipse(img, 32, 16, 24, 10, Color(0, 0, 0, 0.16))
+	_fill_ellipse(img, 32, 16, 21, 8, Color(0, 0, 0, 0.11))
+	return _tex(img)
+
+
+func _make_guard_torch() -> ImageTexture:
+	# Grip at (12, 16), lens pointing right. Rotate around the grip.
+	var img := Image.create_empty(48, 32, false, Image.FORMAT_RGBA8)
+	_fill_rrect(img, 6, 12, 20, 8, 2, Color("566673"), INK, 2.5)
+	_fill_rrect(img, 20, 9, 10, 14, 2, Color("334451"), INK, 2.5)
+	_fill_circle(img, 30, 16, 15, Color("ffdb5338"))
+	_fill_circle(img, 30, 16, 9, Color("ffde7978"))
+	_fill_rrect(img, 27, 10, 6, 12, 2, Color("fffce0"), Color("ffd66b"), 1.5)
+	return _tex(img)
 
 
 func _make_hand(skin: Color) -> ImageTexture:
@@ -806,22 +829,20 @@ func _make_pa_char(shirt: Color, shade: Color, skin: Color, hair: Color, is_guar
 	var img := Image.create_empty(96, 96, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
 
-	# Ground shadow ellipse under feet (Prison Architect iconic soft oval shadow)
-	_fill_ellipse(img, 48, 82, 24, 10, Color(0.0, 0.0, 0.0, 0.30))
-
 	# Rounded pill torso/jumpsuit body (Prison Architect 1 classic silhouette)
 	if facing == "side":
 		_fill_rrect(img, 32, 42, 32, 40, 14, shirt, INK, 3.2)
 		_fill_rrect(img, 34, 68, 28, 12, 5, shade)
+		if is_guard:
+			_fill_rect(img, 34, 65, 28, 6, Color("141a21"))
 	else:
 		_fill_rrect(img, 24, 42, 48, 40, 16, shirt, INK, 3.2)
 		# Subtle lower tunic/belt shading
 		_fill_rrect(img, 27, 68, 42, 12, 6, shade)
 		if is_guard:
-			# Belt & shiny gold chest badge (just like the guards in Screenshot 1!)
 			_fill_rect(img, 26, 65, 44, 6, Color("141a21"))
-			_fill_rect(img, 45, 65, 6, 6, Color("e8c454"))
 			if facing == "front":
+				_fill_rect(img, 45, 65, 6, 6, Color("e8c454"))
 				_fill_circle(img, 58, 54, 4.5, Color("f0c850"), INK, 1.5)
 				# White undershirt V-collar
 				_fill_ellipse(img, 48, 45, 7, 4, Color("e6ecee"))

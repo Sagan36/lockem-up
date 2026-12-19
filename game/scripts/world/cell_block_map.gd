@@ -17,6 +17,8 @@ var sectors: Dictionary
 var points: Dictionary
 var door_defs := {}
 var door_nodes := {}
+var door_cells := {}
+var sight_grid := PackedByteArray()
 var panel_sprite: Sprite2D
 var previous_doors: Array = []
 var previous_panel := ""
@@ -27,11 +29,17 @@ var floor_sectors := {}
 var world_tint: CanvasModulate
 var floor_layer: Node2D
 var wall_layer: Node2D
+var cone_layer: Node2D
+var entities_layer: Node2D
 var overlay_layer: Node2D
+var speech_layer: Node2D
+var unshaded := CanvasItemMaterial.new()
 var dynamic_state := {}
 
+var player_nodes := {}
 var guard_nodes := {}
 var npc_nodes := {}
+var speech_bubbles := {}
 var camera_nodes := {}
 var ceiling_lights: Array[CanvasItem] = []
 var item_nodes := {}
@@ -75,6 +83,7 @@ func build() -> bool:
 		map_w = maxi(map_w, str(line_var).length())
 
 	assets.build_all()
+	unshaded.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 
 	floor_sectors.clear()
 	for sector_var in sectors:
@@ -85,10 +94,15 @@ func build() -> bool:
 
 	door_defs.clear()
 	door_nodes.clear()
+	door_cells.clear()
+	# Keep a solid border (and solid padding for short rows) for grid traversal.
+	sight_grid.resize((map_w + 2) * (map_h + 2))
+	sight_grid.fill(1)
 	for mark_var in data.doors:
 		var definition: Dictionary = data.doors[mark_var]
 		door_defs[str(definition.id)] = definition
 		door_nodes[str(definition.id)] = []
+		door_cells[str(definition.id)] = []
 
 	# Routine mood tinting
 	world_tint = CanvasModulate.new()
@@ -115,11 +129,28 @@ func build() -> bool:
 	wall_layer.draw_cb = _draw_walls_and_bars
 	add_child(wall_layer)
 
-	# 5. Dynamic tactical overlay (vision cones, acoustic rings, stashes, patrol preview) (z = 18)
+	# 5. Floor lighting sits under masonry. Sort whole characters by their feet.
+	cone_layer = _DrawLayer.new()
+	cone_layer.z_index = 14
+	cone_layer.material = unshaded
+	cone_layer.draw_cb = _draw_vision
+	add_child(cone_layer)
+
+	entities_layer = Node2D.new()
+	entities_layer.z_index = 20
+	entities_layer.y_sort_enabled = true
+	add_child(entities_layer)
+
 	overlay_layer = _DrawLayer.new()
-	overlay_layer.z_index = 18
+	overlay_layer.z_index = 26
+	overlay_layer.material = unshaded
 	overlay_layer.draw_cb = _draw_dynamic_overlay
 	add_child(overlay_layer)
+
+	speech_layer = Node2D.new()
+	speech_layer.z_index = 28
+	speech_layer.material = unshaded
+	add_child(speech_layer)
 
 	# 6. Points of interest (inspect notes & room signs) (z = 22)
 	_build_points()
@@ -152,18 +183,18 @@ func _process(delta: float) -> void:
 			var tdir: Vector2 = gnode.get_meta("target_dir", Vector2(0.0, 1.0))
 			animate_character(gnode, tpos, delta, false, false, tdir)
 
-	for npc_var in npc_nodes.values():
-		var nnode: Node2D = npc_var
+	for nid in npc_nodes:
+		var nnode: Node2D = npc_nodes[nid]
 		if nnode.visible and nnode.has_meta("target_pos"):
 			var npos: Vector2 = nnode.get_meta("target_pos")
 			var ndir: Vector2 = nnode.get_meta("target_dir", Vector2(0.0, 1.0))
 			animate_character(nnode, npos, delta, false, false, ndir)
-			if str(nnode.get_meta("npc_state", "")) == "working_out":
-				var body: Sprite2D = nnode.get_node("Body")
-				body.position.y = -absf(sin(anim_time * 5.0 + nnode.position.x)) * 4.0
+			if speech_bubbles.has(nid):
+				_position_speech(speech_bubbles[nid], nnode.position, delta)
 
 	# Smoothly redraw tactical overlay animations (voice rings, radio waves, brawl pulse)
 	if overlay_layer and not dynamic_state.is_empty():
+		cone_layer.queue_redraw()
 		overlay_layer.queue_redraw()
 
 	# Subtle gentle float for collectible world items.
@@ -396,6 +427,8 @@ func _build_layout_props(doors_data: Dictionary) -> void:
 		for x in line.length():
 			var mark := line[x]
 			var center := Vector2(float(x) + 0.5, float(z) + 0.5) * TILE
+			var cell := (z + 1) * (map_w + 2) + x + 1
+			sight_grid[cell] = int(mark in "#XFU " or doors_data.has(mark))
 			match mark:
 				"X":
 					_add_sprite(assets.props["crate"], center, Vector2(TILE * 0.96, TILE * 0.96), 12)
@@ -414,6 +447,7 @@ func _build_layout_props(doors_data: Dictionary) -> void:
 			if doors_data.has(mark):
 				var def: Dictionary = doors_data[mark]
 				var door_id := str(def.id)
+				door_cells[door_id].append(cell)
 				var access := str(def.access)
 				if access != "passage":
 					var is_vertical: bool = (z > 0 and str(layout[z - 1])[x] == mark) or (z + 1 < map_h and str(layout[z + 1])[x] == mark)
@@ -573,10 +607,13 @@ func update_props(open_doors: Array, panel: String) -> void:
 		for id_var in door_nodes:
 			var door_id: String = str(id_var)
 			var is_open := door_id in open_doors
+			for cell in door_cells[door_id]:
+				sight_grid[cell] = int(not is_open)
 			for node_var in door_nodes[door_id]:
 				var node: Node2D = node_var
 				node.visible = not is_open
-		previous_doors = open_doors
+		previous_doors = open_doors.duplicate()
+		cone_layer.queue_redraw()
 	if panel != previous_panel and panel_sprite:
 		var key := "panel_" + panel
 		if assets.props.has(key):
@@ -586,9 +623,29 @@ func update_props(open_doors: Array, panel: String) -> void:
 
 # --- Prison Architect 1 Animated 2D Characters ---
 
+func _style_tag(label: Label, font_size: int) -> void:
+	label.material = unshaded
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_outline_color", Color("0d141c"))
+	label.add_theme_constant_override("outline_size", 4)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
 func make_character(kind: String) -> Node2D:
 	var root := Node2D.new()
-	root.z_index = 20
+	root.hide()
+	entities_layer.add_child(root)
+	if kind in ["Navigator", "Smuggler"]:
+		player_nodes[kind] = root
+
+	var shadow := Sprite2D.new()
+	shadow.name = "Shadow"
+	shadow.texture = assets.char_shadow
+	shadow.scale = Vector2(0.56, 0.56)
+	shadow.position.y = 19.0
+	root.add_child(shadow)
 
 	var body := Sprite2D.new()
 	body.name = "Body"
@@ -604,17 +661,25 @@ func make_character(kind: String) -> Node2D:
 	left_hand.name = "LeftHand"
 	left_hand.texture = hand_tex
 	left_hand.scale = Vector2(0.54, 0.54)
-	left_hand.position = Vector2(-15.0, 6.0)
-	left_hand.z_index = 1
+	left_hand.position = Vector2(-14.5, 4.0)
 	root.add_child(left_hand)
 
 	var right_hand := Sprite2D.new()
 	right_hand.name = "RightHand"
 	right_hand.texture = hand_tex
 	right_hand.scale = Vector2(0.54, 0.54)
-	right_hand.position = Vector2(15.0, 6.0)
-	right_hand.z_index = 1
+	right_hand.position = Vector2(14.5, 4.0)
 	root.add_child(right_hand)
+
+	if kind == "Guard":
+		var torch := Sprite2D.new()
+		torch.name = "Torch"
+		torch.material = unshaded
+		torch.texture = assets.guard_torch
+		torch.offset.x = 12.0
+		torch.scale = Vector2(0.56, 0.56)
+		torch.hide()
+		root.add_child(torch)
 
 	# Carried bulky timber plank (hidden unless carrying heavy item)
 	var cargo := Sprite2D.new()
@@ -622,7 +687,6 @@ func make_character(kind: String) -> Node2D:
 	cargo.texture = assets.characters["timber_carry"]
 	cargo.scale = Vector2(0.58, 0.58)
 	cargo.position = Vector2(0.0, 9.0)
-	cargo.z_index = 2
 	cargo.hide()
 	root.add_child(cargo)
 
@@ -631,27 +695,25 @@ func make_character(kind: String) -> Node2D:
 		var tag_bg := ColorRect.new()
 		tag_bg.name = "TagBg"
 		tag_bg.color = Color(0.08, 0.11, 0.14, 0.78)
-		tag_bg.size = Vector2(52.0, 15.0)
-		tag_bg.position = Vector2(-26.0, 23.0)
-		tag_bg.z_index = 3
+		tag_bg.material = unshaded
+		tag_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tag_bg.size = Vector2(72.0 if kind == "Guard" else 52.0, 18.0)
+		tag_bg.position = Vector2(-tag_bg.size.x * 0.5, 23.0)
+		tag_bg.z_index = 7
 		root.add_child(tag_bg)
 
 		var tag := Label.new()
 		tag.name = "Tag"
-		tag.text = "NAV" if kind == "Navigator" else ("SMUG" if kind == "Smuggler" else "Patrol")
-		tag.add_theme_font_size_override("font_size", 10)
-		tag.modulate = Color("7ef0d6") if kind == "Navigator" else (Color("ffc27a") if kind == "Smuggler" else Color("d6e2e8"))
-		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		tag.size = Vector2(52.0, 15.0)
-		tag.position = Vector2(-26.0, 22.0)
-		tag.z_index = 4
 		root.add_child(tag)
+		tag.text = "NAV" if kind == "Navigator" else ("SMUG" if kind == "Smuggler" else "Patrol")
+		_style_tag(tag, 10)
+		tag.modulate = Color("7ef0d6") if kind == "Navigator" else (Color("ffc27a") if kind == "Smuggler" else Color("d6e2e8"))
+		tag.size = tag_bg.size
+		tag.position = tag_bg.position
+		tag.z_index = 7
 
 	root.set_meta("kind", kind)
 	root.set_meta("walk_phase", 0.0)
-	root.hide()
-	add_child(root)
 	return root
 
 
@@ -663,64 +725,83 @@ func animate_character(
 		is_crouched := false,
 		facing_override := Vector2.ZERO
 ) -> void:
-	var prev: Vector2 = node.position
-	var weight := 1.0 - exp(-22.0 * delta)
-	node.position = node.position.lerp(target_pos, weight)
+	var prev := node.position
+	var snapped := prev.distance_to(target_pos) > TILE * 2.5
+	node.position = target_pos if snapped else prev.lerp(target_pos, 1.0 - exp(-22.0 * delta))
+	var step := Vector2.ZERO if snapped else node.position - prev
+	var moving := step.length() > 10.0 * maxf(delta, 0.001)
+	var dir := facing_override
+	if dir.is_zero_approx() and moving:
+		dir = step
 
-	var step := node.position - prev
-	var speed := step.length() / maxf(delta, 0.001)
-	var moving := speed > 10.0
-
-	var dir := step.normalized() if moving else facing_override
-	var kind: String = str(node.get_meta("kind", "Prisoner"))
-	var charset: Dictionary = assets.characters.get(kind, assets.characters["Prisoner"])
+	var kind := str(node.get_meta("kind", "Prisoner"))
 	var body: Sprite2D = node.get_node("Body")
 	var lh: Sprite2D = node.get_node("LeftHand")
 	var rh: Sprite2D = node.get_node("RightHand")
 	var cargo: Sprite2D = node.get_node("Cargo")
-
-	if dir.length_squared() > 0.01:
-		if absf(dir.x) > absf(dir.y) * 1.15:
-			body.texture = charset["side"]
-			body.flip_h = dir.x < 0.0
-		elif dir.y < -0.1:
-			body.texture = charset["back"]
-			body.flip_h = false
+	var last := str(node.get_meta("last_facing", "front"))
+	var facing := last
+	if not dir.is_zero_approx():
+		# Dead band around diagonals prevents flicker as directions are rounded.
+		var threshold := 0.88 if last == "side" else 1.12
+		if absf(dir.x) > absf(dir.y) * threshold:
+			facing = "side"
 		else:
-			body.texture = charset["front"]
-			body.flip_h = false
+			facing = "back" if dir.y < 0.0 else "front"
+		body.flip_h = facing == "side" and dir.x < 0.0
+	if facing != last:
+		node.set_meta("last_facing", facing)
+		var charset: Dictionary = assets.characters.get(kind, assets.characters["Prisoner"])
+		body.texture = charset[facing]
+		# Shadow stays first. The body covers both hands only when facing away.
+		node.move_child(body, 3 if facing == "back" else 1)
 
-	var base_scale := Vector2(0.56, 0.48 if is_crouched else 0.56)
+	var swing := 0.0
 	if moving:
-		var phase: float = float(node.get_meta("walk_phase", 0.0)) + delta * (9.5 if is_crouched else 13.5)
+		var phase := float(node.get_meta("walk_phase")) + delta * (9.5 if is_crouched else 13.5)
 		node.set_meta("walk_phase", phase)
-		var swing := sin(phase)
-		var bob := absf(swing) * 3.0
-		body.position.y = (3.5 if is_crouched else 0.0) - bob
+		swing = sin(phase)
 		body.rotation = swing * 0.08
-		body.scale = base_scale
-		lh.position = Vector2(-14.5, 6.0 + swing * 5.0)
-		rh.position = Vector2(14.5, 6.0 - swing * 5.0)
 	else:
-		body.position.y = 3.5 if is_crouched else 0.0
-		body.rotation = lerpf(body.rotation, 0.0, clampf(delta * 12.0, 0.0, 1.0))
-		body.scale = base_scale
-		lh.position = lh.position.lerp(Vector2(-14.5, 6.0), clampf(delta * 12.0, 0.0, 1.0))
-		rh.position = rh.position.lerp(Vector2(14.5, 6.0), clampf(delta * 12.0, 0.0, 1.0))
-
+		body.rotation = 0.0 if snapped else lerpf(body.rotation, 0.0, clampf(delta * 12.0, 0.0, 1.0))
+	body.scale = Vector2(0.56, 0.48 if is_crouched else 0.56)
+	body.position.y = (3.5 if is_crouched else 0.0) - absf(swing) * 3.0
+	if node.get_meta("npc_state", "") == "working_out":
+		body.position.y = -absf(sin(anim_time * 5.0 + node.position.x)) * 4.0
 	body.modulate = Color(0.84, 0.90, 0.96, 0.94) if is_crouched else Color.WHITE
+
 	cargo.visible = is_heavy
-	if is_heavy:
-		lh.position = Vector2(-13.0, 8.5)
-		rh.position = Vector2(13.0, 8.5)
+	lh.visible = facing != "side"
+	var side_sign := -1.0 if body.flip_h else 1.0
+	if facing == "side":
+		rh.position = Vector2(side_sign * (5.0 + swing * 3.0), 8.5 if is_heavy else 4.0)
+	else:
+		var reach := 12.5 if facing == "back" else 14.5
+		lh.position = Vector2(-reach, 8.5 if is_heavy else 4.0 + swing * 3.0)
+		rh.position = Vector2(reach, 8.5 if is_heavy else 4.0 - swing * 3.0)
+	if kind == "Guard":
+		if node.get_meta("radioing", false):
+			if facing == "side":
+				rh.position = Vector2(side_sign * 7.0, -5.0)
+			else:
+				lh.position = Vector2(-11.0, -6.0)
+		var torch: Sprite2D = node.get_node("Torch")
+		torch.visible = node.get_meta("flashlight", false)
+		torch.position = rh.position + body.position
+		torch.rotation = dir.angle()
+	lh.position += body.position
+	rh.position += body.position
 
 
 func update_dynamic(next: Dictionary) -> void:
 	dynamic_state = next
 	if overlay_layer:
+		cone_layer.queue_redraw()
 		overlay_layer.queue_redraw()
 
 	if next.is_empty():
+		for bubble in speech_bubbles.values():
+			bubble.hide()
 		for gn_var in guard_nodes.values():
 			(gn_var as Node2D).hide()
 		for nn_var in npc_nodes.values():
@@ -759,7 +840,8 @@ func update_dynamic(next: Dictionary) -> void:
 	var guards: Dictionary = next.get("guards", {})
 	for id_var in guard_nodes:
 		var gid := str(id_var)
-		(guard_nodes[gid] as Node2D).visible = guards.has(gid)
+		if not guards.has(gid):
+			(guard_nodes[gid] as Node2D).hide()
 
 	for id_var in guards:
 		var gid := str(id_var)
@@ -768,17 +850,17 @@ func update_dynamic(next: Dictionary) -> void:
 			var created_g := make_character("Guard")
 			var alert := Label.new()
 			alert.name = "Alert"
-			alert.add_theme_font_size_override("font_size", 22)
-			alert.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_style_tag(alert, 18)
 			alert.size = Vector2(90.0, 28.0)
-			alert.position = Vector2(-45.0, -48.0)
-			alert.z_index = 6
+			alert.position = Vector2(-45.0, -61.0)
+			alert.z_index = 7
 			created_g.add_child(alert)
 			guard_nodes[gid] = created_g
 		var gnode: Node2D = guard_nodes[gid]
 		var gpos := world_position(g.pos)
 		var gdir := Vector2(float(g.dir[0]), float(g.dir[1]))
-		if not gnode.visible:
+		var was_visible := gnode.visible
+		if not was_visible:
 			gnode.position = gpos
 		gnode.set_meta("target_pos", gpos)
 		gnode.set_meta("target_dir", gdir)
@@ -786,6 +868,8 @@ func update_dynamic(next: Dictionary) -> void:
 
 		var state := str(g.get("state", "patrol"))
 		var radioing := bool(g.get("radioing", false))
+		gnode.set_meta("radioing", radioing)
+		gnode.set_meta("flashlight", bool(g.get("flashlight", false)))
 		var alert_lbl: Label = gnode.get_node("Alert")
 		var tag_lbl: Label = gnode.get_node("Tag")
 		if radioing:
@@ -882,20 +966,20 @@ func update_dynamic(next: Dictionary) -> void:
 		_update_tunnel_nodes(next["tunnel"])
 	if next.has("boat"):
 		_update_boat_nodes(next["boat"])
-	if next.has("npcs"):
-		_update_npc_nodes(next["npcs"])
+	_update_npc_nodes(next.get("npcs", []))
 	if next.has("activities"):
 		_update_activity_labels(next["activities"])
-	if next.has("cameras"):
-		_update_camera_nodes(next["cameras"])
+	_update_camera_nodes(next.get("cameras", []))
 	if not power.is_empty():
 		_update_power_label(power)
 
 
 func _update_camera_nodes(cameras: Array) -> void:
+	var seen := {}
 	for c_var in cameras:
 		var cam: Dictionary = c_var
 		var cid := str(cam.id)
+		seen[cid] = true
 		if not camera_nodes.has(cid):
 			var holder := Node2D.new()
 			holder.z_index = 21
@@ -906,8 +990,8 @@ func _update_camera_nodes(cameras: Array) -> void:
 			holder.add_child(sp)
 			var clbl := Label.new()
 			clbl.name = "Tag"
-			clbl.add_theme_font_size_override("font_size", 10)
-			clbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_style_tag(clbl, 10)
+			clbl.z_index = 6
 			clbl.size = Vector2(120.0, 16.0)
 			clbl.position = Vector2(-60.0, -32.0)
 			holder.add_child(clbl)
@@ -932,6 +1016,9 @@ func _update_camera_nodes(cameras: Array) -> void:
 			clbl.text = "SPOTLIGHT" if str(cam.kind) == "spotlight" else "CCTV"
 			clbl.modulate = Color("ffe082") if str(cam.kind) == "spotlight" else Color("ff9e96")
 		cnode.show()
+	for cid in camera_nodes:
+		if not seen.has(cid):
+			camera_nodes[cid].hide()
 
 
 func _update_power_label(power: Dictionary) -> void:
@@ -976,12 +1063,11 @@ func _update_npc_nodes(npcs: Array) -> void:
 			var created := make_character(kind)
 			var ntag := Label.new()
 			ntag.name = "NpcTag"
-			ntag.add_theme_font_size_override("font_size", 10)
-			ntag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			ntag.size = Vector2(96.0, 16.0)
-			ntag.position = Vector2(-48.0, -36.0)
-			ntag.z_index = 5
 			created.add_child(ntag)
+			_style_tag(ntag, 10)
+			ntag.size = Vector2(128.0, 16.0)
+			ntag.position = Vector2(-64.0, -40.0)
+			ntag.z_index = 7
 			npc_nodes[nid] = created
 		var nnode: Node2D = npc_nodes[nid]
 		var npos := world_position(npc.pos)
@@ -998,7 +1084,7 @@ func _update_npc_nodes(npcs: Array) -> void:
 			lbl.text = "BRAWL!"
 			lbl.modulate = Color("ff5c52")
 		elif arch == "brawler":
-			lbl.text = "%s [E]" % str(npc.get("name", "Brawler"))
+			lbl.text = str(npc.get("name", "Brawler"))
 			lbl.modulate = Color("ff9e6b")
 		elif arch == "cook":
 			lbl.text = "Chef Sal"
@@ -1011,11 +1097,89 @@ func _update_npc_nodes(npcs: Array) -> void:
 			lbl.modulate = Color("ffe082")
 		else:
 			lbl.text = ""
+		if bool(npc.get("can_talk", arch == "brawler" and st != "fighting")):
+			if lbl.text.is_empty():
+				lbl.text = str(npc.get("name", ""))
+			lbl.text += " [E]"
+			lbl.modulate = Color("ffe082")
+		_update_speech(nid, npc, nnode.position)
 		nnode.show()
 	for id_var in npc_nodes:
 		var nid := str(id_var)
 		if not seen.has(nid):
 			(npc_nodes[nid] as Node2D).hide()
+			if speech_bubbles.has(nid):
+				speech_bubbles[nid].hide()
+
+
+func _make_speech_bubble() -> PanelContainer:
+	var bubble := PanelContainer.new()
+	bubble.material = unshaded
+	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("121b22ee")
+	style.border_color = Color("86c5b6")
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 9
+	style.content_margin_right = 9
+	style.content_margin_top = 5
+	style.content_margin_bottom = 5
+	bubble.add_theme_stylebox_override("panel", style)
+
+	var label := Label.new()
+	label.name = "Speech"
+	label.material = unshaded
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_color_override("font_color", Color("f4f1dc"))
+	bubble.add_child(label)
+
+	var pointer := Polygon2D.new()
+	pointer.name = "Pointer"
+	pointer.material = unshaded
+	pointer.color = style.border_color
+	pointer.polygon = PackedVector2Array([Vector2(-6, -1), Vector2(6, -1), Vector2(0, 6)])
+	bubble.add_child(pointer)
+	speech_layer.add_child(bubble)
+	return bubble
+
+
+func _update_speech(nid: String, npc: Dictionary, pos: Vector2) -> void:
+	var speech := str(npc.get("speech", "")).strip_edges()
+	var ttl := float(npc.get("speech_ttl", INF))
+	if speech.is_empty() or ttl <= 0.0:
+		if speech_bubbles.has(nid):
+			speech_bubbles[nid].hide()
+		return
+	if not speech_bubbles.has(nid):
+		speech_bubbles[nid] = _make_speech_bubble()
+	var bubble: PanelContainer = speech_bubbles[nid]
+	var label: Label = bubble.get_node("Speech")
+	if label.text != speech:
+		var font := label.get_theme_font("font")
+		var width := font.get_string_size(speech, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		label.custom_minimum_size.x = clampf(ceilf(width), 28.0, 210.0)
+		label.size.x = label.custom_minimum_size.x
+		label.text = speech
+		bubble.reset_size()
+	bubble.set_meta("ttl", ttl)
+	bubble.show()
+	_position_speech(bubble, pos, 0.0)
+
+
+func _position_speech(bubble: PanelContainer, pos: Vector2, delta: float) -> void:
+	if not bubble.visible:
+		return
+	var ttl := float(bubble.get_meta("ttl")) - delta
+	bubble.set_meta("ttl", ttl)
+	bubble.visible = ttl > 0.0
+	bubble.modulate.a = smoothstep(0.0, 0.6, ttl)
+	var anchor := Vector2(bubble.size.x * 0.5, bubble.size.y)
+	bubble.position = pos + Vector2(0, -48) - anchor
+	bubble.get_node("Pointer").position = anchor
 
 
 func _update_activity_labels(activities: Array) -> void:
@@ -1185,46 +1349,141 @@ func _update_boat_nodes(boat: Dictionary) -> void:
 	boat_test_node.show()
 
 
+func _guard_position(gid: String, guard: Dictionary) -> Vector2:
+	var node: Node2D = guard_nodes.get(gid)
+	return node.position if node else world_position(guard.pos)
+
+
+func _player_position(role: String, fallback: Array) -> Vector2:
+	var node: Node2D = player_nodes.get(role)
+	if is_instance_valid(node) and node.visible:
+		return node.position
+	return world_position(fallback)
+
+
+# Grid DDA. Distances to the next vertical and horizontal boundaries are in pixels.
+# The one-cell solid rim lets every ray stop without scanning strings or door lists.
+func _sight_ray(origin: Vector2, dir: Vector2, reach: float) -> Vector2:
+	var x := floori(origin.x / TILE)
+	var y := floori(origin.y / TILE)
+	if x < 0 or y < 0 or x >= map_w or y >= map_h:
+		return origin
+	var stride := map_w + 2
+	var cell := (y + 1) * stride + x + 1
+	if sight_grid[cell]:
+		return origin
+	var step_x := 1 if dir.x > 0 else -1
+	var step_y := stride if dir.y > 0 else -stride
+	var dx := TILE / absf(dir.x) if dir.x != 0.0 else INF
+	var dy := TILE / absf(dir.y) if dir.y != 0.0 else INF
+	var tx := ((x + int(dir.x > 0)) * TILE - origin.x) / dir.x if dir.x != 0.0 else INF
+	var ty := ((y + int(dir.y > 0)) * TILE - origin.y) / dir.y if dir.y != 0.0 else INF
+	while minf(tx, ty) < reach:
+		var distance := minf(tx, ty)
+		if absf(tx - ty) < 0.00001:
+			# The server counts grazing either solid corner as an intersection.
+			if sight_grid[cell + step_x] or sight_grid[cell + step_y]:
+				return origin + dir * distance
+			cell += step_x + step_y
+			tx += dx
+			ty += dy
+		elif tx < ty:
+			cell += step_x
+			tx += dx
+		else:
+			cell += step_y
+			ty += dy
+		if sight_grid[cell]:
+			return origin + dir * distance
+	return origin + dir * reach
+
+
+func _draw_cone(canvas: Node2D, center: Vector2, source: Dictionary, reach: float,
+		fov: float, rays: int, color: Color, stroke: float) -> void:
+	var dir := Vector2(float(source.dir[0]), float(source.dir[1]))
+	if dir.is_zero_approx() or reach <= 0.0 or fov <= 0.0:
+		return
+	var angle := dir.angle() - fov * 0.5
+	var pts := PackedVector2Array([center])
+	for i in rays:
+		var ray := Vector2.from_angle(angle + fov * i / (rays - 1))
+		var hit := _sight_ray(center, ray, reach)
+		if hit != center:
+			pts.append(hit)
+	if pts.size() < 3:
+		return
+	canvas.draw_colored_polygon(pts, color)
+	pts.append(center)
+	canvas.draw_polyline(pts, Color(color, minf(color.a + 0.30, 0.88)), stroke)
+
+
+func _draw_vision(canvas: Node2D) -> void:
+	var guards: Dictionary = dynamic_state.get("guards", {})
+	for gid in guards:
+		var g: Dictionary = guards[gid]
+		var center := _guard_position(gid, g)
+		var flashlight := bool(g.get("flashlight", false))
+		var col := Color(1.0, 0.96, 0.78, 0.42) if flashlight else Color(0.98, 0.88, 0.38, 0.22)
+		match g.get("state", "patrol"):
+			"curious":
+				col = Color(1.0, 0.74, 0.22, 0.34 if flashlight else 0.30)
+			"investigating":
+				col = Color(1.0, 0.42, 0.20, 0.38 if flashlight else 0.34)
+			"frisking":
+				col = Color(0.96, 0.20, 0.22, 0.42)
+		var hud_state: Dictionary = dynamic_state.get("hud", {})
+		var crouch_scale := 0.72 if bool(hud_state.get("crouching", false)) and str(hud_state.get("bulky", "")).is_empty() else 1.0
+		_draw_cone(canvas, center, g, float(g.get("vision_range", 6.0)) * crouch_scale * TILE,
+				deg_to_rad(float(g.get("fov_deg", 85.0))), 72, col, 2.0 if flashlight else 1.6)
+		canvas.draw_arc(center, TILE * 0.4, 0.0, TAU, 32, Color(col, 0.62), 1.6)
+
+	for cam: Dictionary in dynamic_state.get("cameras", []):
+		if not bool(cam.get("powered", true)):
+			continue
+		var alert := clampf(float(cam.get("alert", 0.0)), 0.0, 1.0)
+		var spot := str(cam.get("kind", "cctv")) == "spotlight"
+		var col := Color(1.0, 0.94, 0.68, 0.28) if spot else Color(0.98, 0.28, 0.30, 0.14)
+		if alert > 0.3:
+			col = Color(1.0, 0.24, 0.20, 0.30)
+		col.a += alert * 0.28
+		_draw_cone(canvas, world_position(cam.pos), cam, float(cam.get("range", 7.0)) * TILE,
+				deg_to_rad(float(cam.get("fov_deg", 50.0))), 56, col, 2.0)
+
+
 func _draw_dynamic_overlay(canvas: Node2D) -> void:
 	if dynamic_state.is_empty():
 		return
 
-	# 1. Guard vision cones
 	var guards: Dictionary = dynamic_state.get("guards", {})
-	for id_var in guards:
-		var g: Dictionary = guards[id_var]
-		var center := world_position(g.pos)
-		var dir := Vector2(float(g.dir[0]), float(g.dir[1])).normalized()
-		var vr := float(g.get("vision_range", 6.0)) * TILE
-		var half_fov := deg_to_rad(float(g.get("fov_deg", 85.0)) * 0.5)
-		var state := str(g.get("state", "patrol"))
-		var flashlight := bool(g.get("flashlight", false))
-		var col := Color(1.0, 0.96, 0.78, 0.42) if flashlight else Color(0.98, 0.88, 0.38, 0.22)
-		if state == "curious":
-			col = Color(1.0, 0.74, 0.22, 0.34 if flashlight else 0.30)
-		elif state == "investigating":
-			col = Color(1.0, 0.42, 0.20, 0.38 if flashlight else 0.34)
-		elif state == "frisking":
-			col = Color(0.96, 0.20, 0.22, 0.42)
-		var pts := PackedVector2Array([center])
-		var base_ang := dir.angle()
-		for i in 15:
-			var a := base_ang - half_fov + (half_fov * 2.0) * (float(i) / 14.0)
-			pts.append(center + Vector2(cos(a), sin(a)) * vr)
-		canvas.draw_colored_polygon(pts, col)
-		canvas.draw_polyline(pts, Color(col.r, col.g, col.b, minf(col.a + 0.30, 0.85)), 2.0 if flashlight else 1.6)
-
-		# Expanding cyan radio wave rings when guard is calling for backup!
+	for gid in guards:
+		var g: Dictionary = guards[gid]
+		var center := _guard_position(gid, g)
 		if bool(g.get("radioing", false)):
 			var rw := 16.0 + fmod(anim_time * 48.0, 32.0)
-			canvas.draw_arc(center + Vector2(0.0, -18.0), rw, 0.0, TAU, 20, Color(0.35, 0.94, 1.0, 0.85), 2.5)
+			canvas.draw_arc(center + Vector2(0.0, -18.0), rw, 0.0, TAU, 32, Color(0.35, 0.94, 1.0, 0.85), 2.5)
 
-		# Navigator Patrol Read (F) preview arrow & next waypoint target
 		if g.has("patrol_preview"):
 			var preview: Dictionary = g.patrol_preview
 			var nxt := world_position(preview.next)
-			canvas.draw_line(center, nxt, Color(0.32, 0.95, 0.84, 0.90), 3.0)
-			canvas.draw_arc(nxt, 15.0, 0.0, TAU, 20, Color(0.32, 0.95, 0.84, 0.95), 2.8)
+			var col := Color("ff7545ed") if preview.get("chasing", false) else Color("52f2d6e6")
+			canvas.draw_arc(nxt, 15.0, 0.0, TAU, 24, col, 2.5)
+			if center.distance_to(nxt) > 24.0:
+				var dir := center.direction_to(nxt)
+				var tip := nxt - dir * 15.0
+				var wing := dir.orthogonal() * 5.0
+				var base := tip - dir * 9.0
+				canvas.draw_line(center, base, col, 2.5)
+				canvas.draw_colored_polygon(PackedVector2Array([tip, base + wing, base - wing]), col)
+
+		var suspicion := clampf(float(g.get("suspicion", 0.0)), 0.0, 1.0)
+		if suspicion > 0.05:
+			var bar := Rect2(center + Vector2(-17, -31), Vector2(34, 4))
+			var col := Color("ffe264").lerp(Color("ff923b"), minf(1.0, suspicion * 2.0))
+			col = col.lerp(Color("ff4039"), maxf(0.0, suspicion * 2.0 - 1.0))
+			canvas.draw_rect(bar.grow(1.5), Color("101921"))
+			canvas.draw_rect(bar, Color("47505b"))
+			bar.size.x *= suspicion
+			canvas.draw_rect(bar, col)
 
 	# 2. Active ambient sound masks
 	for mask_var in dynamic_state.get("ambient_masks", []):
@@ -1259,10 +1518,21 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 		var scol := Color("f6d575") if not stash_items.is_empty() else Color("5ba8cc")
 		canvas.draw_arc(world_position(stash.pos), 17.0, 0.0, TAU, 20, scol, 2.4)
 
+	var hud: Dictionary = dynamic_state.get("hud", {})
+	if panel_sprite and (hud.has("panel_repaired") or hud.has("panel_progress")):
+		_draw_panel_status(canvas, panel_sprite.position, hud)
+	var has_wire := false
+	for item: Dictionary in hud.get("inventory", []):
+		if item.get("id") == "copper_wire":
+			has_wire = true
+			break
 	for pt_var in dynamic_state.get("pass_throughs", []):
 		var pt: Dictionary = pt_var
 		var has_item := not str(pt.get("item", "")).is_empty()
 		var pcol := Color("ffe082") if has_item else Color("6ed4bc")
+		if has_wire and pt.get("id") == "gallery_bars":
+			var radius := 24.0 + 2.0 * sin(anim_time * 4.0)
+			canvas.draw_arc(world_position(pt.pos), radius, 0.0, TAU, 32, Color("ffa55dbb"), 2.0)
 		canvas.draw_arc(world_position(pt.pos), 19.0, 0.0, TAU, 20, pcol, 2.6)
 
 	# 6. Tunnel digging progress bar & coastal escape rendezvous circle
@@ -1311,28 +1581,7 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 		canvas.draw_circle(br_pos, r_wave, Color(0.98, 0.28, 0.22, 0.22))
 		canvas.draw_arc(br_pos, r_wave, 0.0, TAU, 28, Color(1.0, 0.42, 0.26, 0.92), 3.2)
 
-	# 9. Powered CCTV scan cones, Coastal Watchtower Spotlight beam & Power Station ring
-	for c_var in dynamic_state.get("cameras", []):
-		var cam: Dictionary = c_var
-		if not bool(cam.get("powered", true)):
-			continue
-		var cpos := world_position(cam.pos)
-		var cdir := Vector2(float(cam.dir[0]), float(cam.dir[1])).normalized()
-		var cr := float(cam.get("range", 7.0)) * TILE
-		var half_c := deg_to_rad(float(cam.get("fov_deg", 50.0)) * 0.5)
-		var alert := float(cam.get("alert", 0.0))
-		var is_spot := str(cam.get("kind", "cctv")) == "spotlight"
-		var ccol := Color(1.0, 0.94, 0.68, 0.28 + alert * 0.28) if is_spot else Color(0.98, 0.28, 0.30, 0.14 + alert * 0.28)
-		if alert > 0.3:
-			ccol = Color(1.0, 0.24, 0.20, 0.30 + alert * 0.28)
-		var cpts := PackedVector2Array([cpos])
-		var ca := cdir.angle()
-		for i in 13:
-			var a := ca - half_c + (half_c * 2.0) * (float(i) / 12.0)
-			cpts.append(cpos + Vector2(cos(a), sin(a)) * cr)
-		canvas.draw_colored_polygon(cpts, ccol)
-		canvas.draw_polyline(cpts, Color(ccol.r, ccol.g, ccol.b, minf(ccol.a + 0.32, 0.88)), 2.0)
-
+	# 9. Power station
 	var power: Dictionary = dynamic_state.get("power", {})
 	if not power.is_empty():
 		var ppos := world_position(power.pos)
@@ -1342,7 +1591,8 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 	# 10. Proximity Voice waves & speaking radius ring
 	var voice: Dictionary = dynamic_state.get("voice", {})
 	if not voice.is_empty() and dynamic_state.has("position"):
-		var my_pos := world_position(dynamic_state.position)
+		var role := str(dynamic_state.get("role", ""))
+		var my_pos := _player_position(role, dynamic_state.position)
 		var is_talking := local_talking or bool(voice.get("talking", false))
 		if is_talking:
 			var vr_px := float(voice.get("range", 12.0)) * TILE
@@ -1355,9 +1605,25 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 			canvas.draw_arc(my_pos, w1, 0.0, TAU, 22, wave_col, 2.4)
 			canvas.draw_arc(my_pos, w2, 0.0, TAU, 22, Color(wave_col.r, wave_col.g, wave_col.b, 0.45), 1.8)
 		if bool(voice.get("partner_talking", false)) and dynamic_state.has("partner"):
-			var p_pos := world_position(dynamic_state.partner)
+			var partner_role := "Smuggler" if role == "Navigator" else "Navigator"
+			var p_pos := _player_position(partner_role, dynamic_state.partner)
 			var pw := 18.0 + fmod(anim_time * 52.0, 34.0)
 			canvas.draw_arc(p_pos, pw, 0.0, TAU, 22, Color(0.45, 0.95, 1.0, 0.85), 2.4)
+
+
+func _draw_panel_status(canvas: Node2D, center: Vector2, hud: Dictionary) -> void:
+	if not hud.get("panel_repaired", true):
+		var screen := center + Vector2(0, -5)
+		canvas.draw_rect(Rect2(screen - Vector2(11, 6), Vector2(22, 12)), Color("842c30"))
+		var bolt := PackedVector2Array([screen + Vector2(3, -5), screen + Vector2(-3, 0),
+				screen + Vector2(3, 0), screen + Vector2(-3, 5)])
+		var spark := 0.65 + 0.35 * sin(anim_time * 12.0)
+		canvas.draw_polyline(bolt, Color(1.0, 0.8, 0.44, spark), 2.0)
+	var progress := clampi(int(hud.get("panel_progress", 0)), 0, 3)
+	for i in 3:
+		var led := center + Vector2((i - 1) * 7.5, 9.0)
+		canvas.draw_circle(led, 3.5, INK)
+		canvas.draw_circle(led, 2.2, Color("65ffd0") if i < progress else Color("63717c"))
 
 
 func world_position(coords: Array) -> Vector2:

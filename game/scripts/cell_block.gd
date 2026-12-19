@@ -261,9 +261,10 @@ func apply_view(next: Dictionary) -> void:
 				pnode.position = target
 			prisoner_targets[pid] = target
 			pnode.show()
-	if next.has("partner") and not partner_avatar.visible:
-		partner_avatar.position = block.world_position(next.partner)
-	partner_avatar.visible = next.has("partner")
+	if partner_avatar:
+		if next.has("partner") and not partner_avatar.visible:
+			partner_avatar.position = block.world_position(next.partner)
+		partner_avatar.visible = next.has("partner")
 	update_hud()
 
 
@@ -311,10 +312,17 @@ func update_hud() -> void:
 		role.to_upper(), PHASE_NAMES.get(phase, phase.to_upper()), remaining, ACCESS_NAMES.get(access_state, access_state.to_upper())
 	]
 	player_role.modulate = Color("95dcc9") if navigator else Color("fac590")
-	bindings.text = "WASD Move · E Use/Pick/Dig · G Drop/Pass · T Cover · Q Crouch · C Signals · Esc Pause"
+	bindings.text = "WASD Move · E Use/Talk/Pick/Dig · G Drop/Pass/Close · T Cover · Q Crouch · C Signals · Esc Pause"
 	if navigator:
 		bindings.text += " · M Tattoo · F Patrol Read"
 	var contact_parts := PackedStringArray()
+	var partner_in_sight := bool(view.get("partner_in_sight", view.has("partner")))
+	if partner_in_sight:
+		contact_parts.append("Partner in sight · Signals clear")
+	elif not view.reunited:
+		contact_parts.append("Partner out of sight · Move to bars")
+	else:
+		contact_parts.append("Partner out of sight")
 	if bool(hud.get("crouching", false)):
 		contact_parts.append("Crouched")
 	if bool(hud.get("masked", false)):
@@ -334,8 +342,6 @@ func update_hud() -> void:
 		contact_parts.append("BLACKOUT %ds" % int(ceil(float(power.get("remaining", 0.0)))))
 	if int(view.get("captures", 0)) > 0:
 		contact_parts.append("Captures: %d" % int(view.get("captures", 0)))
-	if contact_parts.is_empty():
-		contact_parts.append("Top-down overview active")
 	contact.text = "  ·  ".join(contact_parts)
 	var tunnel: Dictionary = view.get("tunnel", {})
 	var tun_open := bool(tunnel.get("open", false))
@@ -346,11 +352,14 @@ func update_hud() -> void:
 	var boat_rep := bool(boat.get("repaired", false))
 	var boat_deliv := bool(boat.get("timber_delivered", false))
 	var boat_boarded: Array = boat.get("boarded", [])
+	var server_objective := str(hud.get("objective", ""))
 	var cur_mode := str(view.get("mode", "play"))
 	if cur_mode == "won":
 		objective.text = "Escaped together! Press R to play again"
 	elif cur_mode == "paused":
 		objective.text = "Game paused · press Esc to resume"
+	elif not server_objective.is_empty():
+		objective.text = server_objective
 	elif boat_rep and role in boat_boarded:
 		objective.text = "On board the boat · wait for your partner (%d/2)" % boat_boarded.size()
 	elif tun_open and role in tun_ready:
@@ -371,22 +380,28 @@ func update_hud() -> void:
 		objective.text = "Wait for your partner at the courtyard gate"
 	elif "A" in view.doors:
 		objective.text = "Meet in the lower corridor"
-	elif view.has("partner"):
-		objective.text = "Relay one symbol to unlock the corridor"
+	elif partner_in_sight:
+		objective.text = "Relay the 3 symbols to unlock the corridor"
 	else:
 		objective.text = "Find your partner at the gallery bars"
 
 	var hints := PackedStringArray()
-	if hud.in_cell:
-		hints.append("E   Open your cell door" if hud.near_door else "Go to the cell door")
-	elif view.sector == "cell_block" and not view.reunited and not navigator:
-		match hud.panel:
-			"active": hints.append("Enter 1 △   2 ○   3 □")
-			"error": hints.append("Wrong symbol · try again")
-			"accepted": hints.append("Accepted · corridor gates open")
-			_:
-				if hud.near_panel:
-					hints.append("E   Open the panel")
+	var prompt := str(hud.get("prompt", ""))
+	if not prompt.is_empty():
+		hints.append(prompt)
+	if not navigator and view.sector == "cell_block" and not view.reunited:
+		var panel_state := str(hud.get("panel", "idle"))
+		var panel_repaired := bool(hud.get("panel_repaired", true))
+		var panel_len := maxi(1, int(hud.get("panel_length", 3)))
+		var panel_prog := int(hud.get("panel_progress", 0))
+		if not panel_repaired and bool(hud.get("near_panel", false)) and prompt.is_empty():
+			hints.append("Panel wiring severed · needs Copper Wire from West Gallery")
+		elif panel_state == "active":
+			hints.append("Panel  %s  (%d/%d)  ·  Enter 1 △   2 ○   3 □" % [format_panel_slots(hud), panel_prog, panel_len])
+		elif panel_state == "error":
+			hints.append("Panel  %s  (%d/%d)  ·  Wrong symbol · sequence reset" % [format_panel_slots(hud), panel_prog, panel_len])
+		elif panel_state == "accepted":
+			hints.append("Accepted · corridor gates open")
 	var access: String = hud.get("access", "")
 	var inspection: String = hud.get("inspection", "")
 	if not inspection.is_empty():
@@ -397,12 +412,10 @@ func update_hud() -> void:
 		if access in view.doors:
 			hints.append("%s · Open both ways" % door.name)
 		elif door.access == "restricted":
-			hints.append("%s · Restricted" % door.name)
+			if prompt.is_empty() or not prompt.contains(str(door.name)):
+				hints.append("%s · Restricted" % door.name)
 		else:
 			hints.append("E   Open " + door.name)
-	var prompt := str(hud.get("prompt", ""))
-	if not prompt.is_empty() and not (hud.in_cell and hud.near_door):
-		hints.append(prompt)
 	var action_hints := hints.duplicate()
 	var bag_parts := PackedStringArray()
 	var inv_list: Array = hud.get("inventory", [])
@@ -414,10 +427,12 @@ func update_hud() -> void:
 		bag_parts.append(bulky + " [HEAVY]")
 	if not bag_parts.is_empty():
 		hints.append("Carry: " + ", ".join(bag_parts))
-	if navigator and not hud.clue.is_empty() and not view.reunited:
-		var clue_txt := "Tattoo  " + symbol_caption(hud.clue)
-		hints.append(clue_txt)
-		action_hints.append(clue_txt)
+	if navigator and not view.reunited:
+		var tattoo_txt := format_clue_sequence(hud)
+		if not tattoo_txt.is_empty():
+			var clue_txt := "Tattoo  " + tattoo_txt
+			hints.append(clue_txt)
+			action_hints.append(clue_txt)
 	if not hud.received.is_empty():
 		var rec_txt := "Received  " + symbol_caption(hud.received)
 		hints.append(rec_txt)
@@ -437,6 +452,8 @@ func update_hud() -> void:
 			fallback = "Ringed tiles mark places to regroup and signal"
 		elif "A" in view.doors:
 			fallback = "Both players must reach the lower corridor"
+		elif hud.in_cell:
+			fallback = "Go to the cell door"
 		else:
 			fallback = "Use M to read your tattoo" if navigator else "Find the panel in your gallery"
 		hints.append(fallback)
@@ -591,3 +608,34 @@ func _show_victory(info: Dictionary) -> void:
 
 func symbol_caption(symbol: String) -> String:
 	return "%s %s" % [ICONS[symbol], symbol] if ICONS.has(symbol) else symbol
+
+
+func format_clue_sequence(hud: Dictionary) -> String:
+	var seq: Array = hud.get("clue_sequence", [])
+	if not seq.is_empty():
+		var parts := PackedStringArray()
+		for sym_var in seq:
+			parts.append(symbol_caption(str(sym_var)))
+		return " → ".join(parts)
+	var clue_str := str(hud.get("clue", ""))
+	if clue_str.is_empty():
+		return ""
+	if clue_str.contains("→"):
+		var parts := PackedStringArray()
+		for piece in clue_str.split("→"):
+			parts.append(symbol_caption(piece.strip_edges()))
+		return " → ".join(parts)
+	return symbol_caption(clue_str)
+
+
+func format_panel_slots(hud: Dictionary) -> String:
+	var length := maxi(1, int(hud.get("panel_length", 3)))
+	var entered: Array = hud.get("panel_entered", [])
+	var slots := PackedStringArray()
+	for i in length:
+		if i < entered.size():
+			var sym := str(entered[i])
+			slots.append(str(ICONS.get(sym, sym)))
+		else:
+			slots.append("_")
+	return " ".join(slots)

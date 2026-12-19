@@ -177,3 +177,21 @@ A ordem foi pensada para **entregar valor jogável em cada marco** sem travar os
 3. **Sem bloquear o jogo durante minijogos**: enquanto um jogador está no lockpicking, na sinuca ou no painel, o mundo continua simulando — o parceiro pode andar, vigiar e enviar `NOW` ou avisos, e qualquer movimento brusco/captura/queda cancela o minijogo com segurança.
 4. **Modo de Teste Rápido preservado**: manter atalhos/flags de desenvolvimento para pular a escolta inicial e acelerar o relógio durante o desenvolvimento das Fases 1 a 4, ativando o fluxo completo por padrão na Fase 5.
 5. **Registro de ativos externos**: qualquer sprite, fonte ou áudio externo adicionado ao longo das fases deve ser registrado imediatamente em [references.md](references.md) conforme [AGENTS.md](AGENTS.md).
+
+---
+
+## 5. Marco Concluído · 1º Nível, Comunicação Limitada, Diálogos de NPCs e Correção de Guardas
+
+Documentação técnica completa disponível em [docs/NIVEL1_PUZZLES_NPCS_GUARDAS.md](docs/NIVEL1_PUZZLES_NPCS_GUARDAS.md) (`map_version: 6`).
+
+### Principais entregas
+- **1º Nível estruturado em 3 Atos (fim do "correr direto"):**
+  - *Ato 1:* saída assimétrica das celas (`Navigator` abre `n`; `Smuggler` arromba a fechadura de **2 pinos** em `s`, onde errar faz barulho).
+  - *Ato 2:* fiação cortada no `East Panel` (`P`), coleta do `Copper Wire` na galeria oeste (com distração do `Laundry Cart`), passagem pela escotilha `gallery_bars`, comunicação visual limitada (`SIGNAL_RANGE = 5.0` — bloqueada do painel `P`) e código de **3 símbolos** na ordem exata com slots ao vivo (`△ ○ _`).
+  - *Ato 3:* abertura sincronizada do portão do pátio `Y` (ambos seguram `E` juntos por `1,2 s` com barra de progresso no HUD).
+- **Sistema de diálogos reativos dos 18 NPCs:** falas por estágio da história (`cells → wire → code → gate → escape → tunnel/boat`), balões de fala sobre o personagem no mundo, cartão compacto de diálogo no `PrisonHUD` com dica destacada e fechamento por `G` (sem dropar itens), pistas únicas no `LIVE PRISON FEED` e falas ambientes dos 4 presos do Bloco de Celas.
+- **Correções de guardas (simulação e visual):**
+  - Waypoints desbloqueados para `courtyard_patrol`, `mess_patrol` e `security_patrol` + validação automática de trechos em `validate_map()`.
+  - Pathfinding em grade para investigação (`_guard_route`), agachar (`Q`) reduzindo visão em `0.72x`, alinhamento entre `voice_guard_risk()` e `guard_hears()`, e expiração automática de feedback.
+  - Cones de visão com raycast DDA contra paredes (`#XFU `) e portas fechadas, interpolação sincronizada, contorno fechado, camadas `z_index` + `LIGHT_MODE_UNSHADED`, sombra/lanterna/cinto/fivela/mãos, Y-sorting global, medidor de suspeita e snap de teleporte (`partner_avatar` nunca desliza através de paredes).
+- **Verificação:** **63/63** testes Python aprovados em `server/tests/`; roteiro de integração atualizado em [game/tests/cell_block_playthrough.gd](game/tests/cell_block_playthrough.gd) (execução Godot pendente em máquina com Godot 4.8).

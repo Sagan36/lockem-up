@@ -56,6 +56,205 @@ BLACKOUT_FOV_COS = math.cos(math.radians(BLACKOUT_FOV_DEG * 0.5))
 VOICE_RANGE_2D = 12.0
 VOICE_NOISE_RADIUS = 7.2
 VOICE_NOISE_CD_TICKS = int(0.65 * HZ)
+CROUCH_VISION_FACTOR = 0.72
+SIGNAL_RANGE = 5.0  # Hand signals only read across the gallery bars, not from the panel.
+SWEEP_SUSPICION_RATE = 1.2  # Galleries before reunion: about 0.8 s in view until capture.
+REUNION_RADIUS = 2.4
+REUNION_HOLD_TICKS = int(1.2 * HZ)
+REUNION_DECAY = 6  # Hold ticks lost per tick once either player lets go.
+FEEDBACK_TICKS = int(4.5 * HZ)
+TALK_RANGE = REACH + 0.5
+COOK_TALK_RANGE = 2.9  # Chef Sal is always behind the serving counter.
+DIALOGUE_TICKS = int(8.0 * HZ)
+DIALOGUE_LEAVE_RANGE = 3.8
+SPEECH_TICKS = int(5.5 * HZ)
+AMBIENT_RANGE = 3.2
+AMBIENT_CD_TICKS = int(20.0 * HZ)
+
+
+class Line(NamedTuple):
+    text: str
+    bubble: str
+    hint: str = ""
+    clue: bool = False  # Announce the hint once in the event feed.
+
+
+# Lines per NPC and story stage. A stage without its own line falls back to the
+# next one listed by CellBlockSession.story_stages().
+DIALOGUE = {
+    "left_inner": {
+        "cells": Line("Lockdown sweep tonight. The West Officer walks a loop past our doors. "
+                      "Wait for the boots to move away, then go, and stay low.",
+                      "Sweep tonight. Wait for the boots to pass.",
+                      "Crouch (Q) so guards need to be closer to spot you"),
+        "wire": Line("Maintenance dropped a coil of Copper Wire by the south wall, just west of the laundry cart. "
+                     "The West Officer passes right over it, so grab it when they turn the corner.",
+                     "Copper Wire. South wall, by the laundry cart.",
+                     "Copper Wire is on the south wall of the West Gallery, near the Laundry Cart", True),
+        "code": Line("Hear that hum? The East Panel has power again. Those marks on your arm are the code, "
+                     "and the order matters.",
+                     "Panel's humming. Check your tattoo.",
+                     "Read the tattoo (M), then signal all 3 symbols in order"),
+        "gate": Line("Both gallery gates are open! The courtyard bolt is too heavy for one person. Pull it together.",
+                     "Gates are open. Pull that bolt together!",
+                     "Both hold E at the Courtyard Gate"),
+        "escape": Line("The sweep is over, so walk easy. The corner of the Navigator's cell sounds hollow. "
+                       "Someone with a Metal Spoon could dig there.",
+                       "That cell corner sounds hollow...",
+                       "Bring the Metal Spoon to the Navigator's cell to dig a tunnel", True),
+        "tunnel": Line("I can hear you digging through the wall. Go slow, and throw the rug over it when boots come by.",
+                       "Cover that hole when boots come by.",
+                       "Q+E digs quietly · T covers the tunnel"),
+    },
+    "left_outer": {
+        "cells": Line("Keep your voice down. Shouting (V) near an officer brings them straight to you. "
+                      "The two wings talk with their hands, through the central bars.",
+                      "Don't shout. Use your hands.",
+                      "Signal with C, then 1 / 2 / 3, at the central bars", True),
+        "wire": Line("Officer in your way? Shove the Laundry Cart. They will come to check the racket, "
+                     "and you slip around the other side. And no shouting (V): use your hands (C) at the central bars.",
+                     "Shove the laundry cart. They'll come running.",
+                     "E at the Laundry Cart pulls the West Officer away · signal with C at the bars", True),
+        "code": Line("Your partner can't see your hands from the panel. Make them come to the bars, "
+                     "then show one symbol at a time.",
+                     "They have to come to the bars to see you.",
+                     "Hand signals need a clear view within about 5 tiles"),
+        "gate": Line("Corridor is clear. Meet them in the middle and stop whispering to me!",
+                     "Corridor's clear. Go!",
+                     "Meet at the Courtyard Gate"),
+        "escape": Line("Out there it is the same rule: hands before voices. And shelves hide you better than luck does.",
+                       "Hands before voices. Always.",
+                       "Guards hear your voice chat"),
+    },
+    "right_inner": {
+        "wire": Line("The East Panel wiring is severed. Copper from the West side would fix it, and small things "
+                     "fit through the slot in the central bars.",
+                     "Panel's dead. Pass copper through the bars.",
+                     "The panel needs Copper Wire · small items fit through the central bars", True),
+        "code": Line("Nice wiring. Now it wants three symbols in order. Get one wrong and it buzzes "
+                     "loud enough to bring the East Officer.",
+                     "Three symbols. A wrong one buzzes loud.",
+                     "Read your partner's signals at the bars, then enter all 3"),
+        "gate": Line("You did it, the gates are open. The lower corridor leads to the courtyard.",
+                     "Gates are open. Head down!",
+                     "Meet your partner in the lower corridor"),
+        "escape": Line("They never fixed that panel properly. If the power station goes down too, "
+                       "every camera in this place goes blind.",
+                       "Cut the power and the cameras go blind.",
+                       "Sabotage the Power Station in Maintenance for a 25s blackout", True),
+    },
+    "right_outer": {
+        "cells": Line("Work that lock with your clip. Two pins. Lift slowly, let go when it feels right, "
+                      "and only while the East Officer is far off. A slip rattles the whole door.",
+                      "Two pins. Lift slow, release in the green.",
+                      "Hold E to lift a pin, release it in the green zone", True),
+        "wire": Line("Wait for the East Officer to turn before you move. Your false pocket hides one small thing "
+                     "from their eyes, but never from a frisk.",
+                     "Wait for the officer to turn around.",
+                     "Your false pocket hides 1 small item from sight, not from frisks", True),
+        "code": Line("Watch your partner's hands at the bars and remember the order. Then back to the panel "
+                     "while the officer walks the far side.",
+                     "Remember the order. Then back to the panel.",
+                     "All 3 symbols must be signalled before they work"),
+        "gate": Line("Go on, your partner will be waiting downstairs. That bolt needs four hands.",
+                     "That bolt needs four hands.",
+                     "Both hold E at the Courtyard Gate"),
+        "escape": Line("Picked your own cell open, eh? The library shortcut has a nastier lock. "
+                       "Three pins, and it needs the Service Key.",
+                       "Nice lockwork. Try the library next.",
+                       "The Service Key is kept in Security"),
+    },
+    "brawler_bruno": {
+        "escape": Line("Rico owes me a dessert. I would settle it right here, but not for free. "
+                       "Win a favor at the Yard Pool Table, then come and see me.",
+                       "Bring me a favor and I'll start something.",
+                       "Win at the Pool Table, then spend 1 Favor here to start a Canteen Brawl", True),
+    },
+    "brawler_rico": {
+        "escape": Line("Bruno talks big. One favor from the pool table and I will shut that mouth, "
+                       "loud enough to drag the Canteen Guard over.",
+                       "One favor and Bruno goes down.",
+                       "A Canteen Brawl pulls the Canteen Guard away", True),
+    },
+    "canteen_cook": {
+        "escape": Line("Take a tray and you belong here, nobody asks questions. And, quietly: somebody left a "
+                       "sturdy Metal Spoon on the west mess table. I never saw it.",
+                       "Psst... Metal Spoon, west table.",
+                       "Metal Spoon on the west mess table · a full tray gives a 45s Meal Alibi", True),
+        "tunnel": Line("My spoon went missing, and now there is dirt on somebody's sleeves. "
+                       "Grab a tray and look hungry.",
+                       "Grab a tray and look hungry.",
+                       "A full tray gives a 45s Meal Alibi in the Mess Hall"),
+    },
+    "bookworm_1": {
+        "escape": Line("There is an island blueprint in the Director's Office, south of here. It marks an old guard "
+                       "boat at the south dock. Damaged, but it still floats.",
+                       "The Director's blueprint shows a boat.",
+                       "Inspect the island plan in the Director's Office, south of the Library", True),
+        "boat": Line("You found timber for the boat! One of you fits the plank while the other tests it "
+                     "from the dock lever.",
+                     "One fits the plank, one pulls the lever.",
+                     "Fit the plank at the hull, test at the Dock Lever"),
+    },
+    "bookworm_2": {
+        "escape": Line("That locked door on the east wall goes straight into Maintenance. The Service Key "
+                       "and a steady hand would open it.",
+                       "That east door is a shortcut.",
+                       "Library shortcut: Service Key from Security, then 3 pins", True),
+        "boat": Line("The old dock is on the east coast path. Two seats, two oars. Nobody rows out of here alone.",
+                     "Two seats, two oars.",
+                     "Both players must board the repaired boat"),
+    },
+    "hustler_1": {
+        "escape": Line("Name's Eddie. Two clean shots on my table and I owe you a Favor. "
+                       "Around here, a favor buys a very loud distraction.",
+                       "Two clean shots and I owe you one.",
+                       "Win at the Pool Table for 1 Favor Token", True),
+    },
+    "hustler_2": {
+        "escape": Line("Line up with the green mark and don't baby the shot. Bruno and Rico both take favors, "
+                       "if you need a guard looking elsewhere.",
+                       "Don't baby the shot.",
+                       "Spend Favors on Bruno or Rico in the Mess Hall"),
+    },
+    "athlete_1": {
+        "escape": Line("Three clean reps and you will feel it for a minute and a half. Heavy stuff stops feeling heavy.",
+                       "Three clean reps. Come on!",
+                       "Yard Gym: +STRENGTH for 90s, faster with heavy cargo"),
+    },
+    "athlete_2": {
+        "escape": Line("You want to haul Boat Timber across this place? Lift first. It slows you to a crawl otherwise.",
+                       "Lift first, haul later.",
+                       "Boat Timber is in Storage · strength makes it faster to carry"),
+        "boat": Line("You hauled that timber? Respect. Now sit down before you pull something.",
+                     "You hauled that? Respect."),
+    },
+    "athlete_3": {
+        "escape": Line("Strong arms dig faster, too. Not that anyone here would be digging.",
+                       "Strong arms dig faster...",
+                       "Strength also speeds up tunnel digging"),
+    },
+    "athlete_4": {
+        "escape": Line("Don't drop the bar. The Yard Warden hears that clang from across the court.",
+                       "Don't drop the bar!",
+                       "Missed reps make noise"),
+    },
+    "yard_walker_1": {
+        "escape": Line("The tower light on the coast never stops sweeping. Count its rhythm, or put it out.",
+                       "Count the tower light's rhythm.",
+                       "The Watchtower Spotlight covers the coast path", True),
+    },
+    "yard_walker_2": {
+        "escape": Line("The whole island runs off one Power Station down in Maintenance. Three breakers. Just saying.",
+                       "One power station. Three breakers.",
+                       "Flip 3 breakers in Maintenance for a 25s blackout", True),
+    },
+    "yard_walker_3": {
+        "escape": Line("When the bell rings for lockdown, be in a cell. Anywhere else and they don't ask, they grab.",
+                       "Bell rings, be in a cell.",
+                       "During lockdown only the cells are safe"),
+    },
+}
 
 
 class Point(NamedTuple):
@@ -69,6 +268,19 @@ def load_map():
         data = json.load(source)
     validate_map(data)
     return data
+
+
+class PrisonPlayer(Player):
+    """Player whose feedback expires a few seconds after it was last written."""
+
+    @property
+    def feedback(self):
+        return self._feedback
+
+    @feedback.setter
+    def feedback(self, text):
+        self._feedback = text
+        self.feedback_ticks = FEEDBACK_TICKS if text else 0
 
 
 def validate_map(data):
@@ -152,6 +364,24 @@ def validate_map(data):
     for name, waypoints in data["patrols"].items():
         if len(waypoints) < 2 or any(not free(p) or floor_cell(p) not in connected for p in waypoints):
             raise ValueError(f"Invalid or disconnected patrol {name}")
+    # Guards cannot open doors, so every leg must be walkable with all but the passages closed.
+    closed_doors = {mark for mark, door in doors.items() if door["access"] != "passage"}
+
+    def guard_free(x, z):
+        return all(tiles.get((column, row), "#") not in SOLID_TILES
+                   and tiles.get((column, row)) not in closed_doors
+                   for row in range(math.floor(z - RADIUS), math.floor(z + RADIUS) + 1)
+                   for column in range(math.floor(x - RADIUS), math.floor(x + RADIUS) + 1))
+
+    for guard in data.get("guards", ()):
+        waypoints = guard["waypoints"]
+        for a, b in zip(waypoints, waypoints[1:] + waypoints[:1]):
+            steps = max(1, math.ceil(math.dist(a, b) / 0.2))
+            if len(waypoints) < 2 or not all(
+                guard_free(a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps)
+                for i in range(steps + 1)
+            ):
+                raise ValueError(f"Blocked patrol leg for guard {guard['id']}")
     acoustics = data["acoustics"]
     if set(acoustics) != {"wall", "bars", "closed_door", "open_door", "cover"} or any(
         not 0 <= value <= 1 for value in acoustics.values()
@@ -170,7 +400,9 @@ def validate_map(data):
             if not free(pos) or floor_cell(pos) not in connected:
                 raise ValueError(f"Invalid or disconnected boat {key}")
     for door_id, lp in data.get("lockpicks", {}).items():
-        if lp.get("door_mark") not in doors or doors[lp["door_mark"]]["id"] != door_id:
+        door = doors.get(lp.get("door_mark"))
+        # A starting cell lock has its own id; its door keeps the short tutorial id.
+        if door is None or (door["id"] != door_id and door["access"] != "tutorial"):
             raise ValueError(f"Invalid lockpick door {door_id}")
     for act_id, spec in data.get("activities", {}).items():
         pos = spec["position"]
@@ -226,6 +458,9 @@ class Guard:
         self.frisk_ticks = 0
         self.radio_ticks = 0
         self.radio_cd = 0
+        self.nav_key = None
+        self.nav_path = []
+        self.nav_exact = True
 
     @property
     def pos(self):
@@ -257,6 +492,14 @@ class NPC:
         self.state = "idle"
         self.path = []
         self.goal_cell = None
+        self.speech = ""
+        self.speech_ticks = 0
+        self.ambient_cd = 0
+        self.ambient_near = False
+
+    def say(self, text):
+        self.speech = text
+        self.speech_ticks = SPEECH_TICKS
 
     @property
     def pos(self):
@@ -331,9 +574,13 @@ class CellBlockSession:
             self.lockpicks[door_id] = {
                 "door_id": door_id,
                 "door_mark": str(lp["door_mark"]),
+                "name": str(lp.get("name") or self.doors[lp["door_mark"]]["name"]),
                 "required_item": str(lp["required_item"]),
                 "pins": int(lp.get("pins", 3)),
             }
+        self.cell_locks = {lp["door_mark"]: lp for lp in self.lockpicks.values()
+                           if self.doors[lp["door_mark"]]["access"] == "tutorial"}
+        self.reunion_point = tuple(float(v) for v in self._map_data["points"]["reunion"]["at"])
         self.activities = {}
         for act_id, spec in self._map_data.get("activities", {}).items():
             self.activities[act_id] = {
@@ -362,15 +609,26 @@ class CellBlockSession:
     def reset_match(self):
         data = self._map_data
         self.reading = {}
-        self.players = {role: Player(*self.spawns[role]) for role in ROLES}
+        self.players = {role: PrisonPlayer(*self.spawns[role]) for role in ROLES}
         self.open_doors = {door["id"] for door in self.doors.values() if door["access"] == "passage"}
         self.mode = "play"
         self.victory = {}
-        self.clue = random.choice(SYMBOLS)
         self.tattoo_open = False
-        self.clue_delivered = False
+
+        # Level 1: wire repair, 3-symbol panel and the two-player courtyard bolt.
+        self.clue_sequence = random.sample(SYMBOLS, 3)
+        self.clue = self.clue_sequence[0]
+        self.delivered_symbols = set()
         self.panel = "idle"
+        self.panel_repaired = False
+        self.panel_progress = 0
+        self.panel_entered = []
+        self.reunion_hold_ticks = 0
         self.reunited = False
+
+        # NPC dialogue shown to each player and story clues already announced.
+        self.active_dialogue = {role: {} for role in ROLES}
+        self.revealed_clues = set()
         self.ticks = 0
         self.captures = 0
 
@@ -521,9 +779,10 @@ class CellBlockSession:
         return True
 
     def partner_visible(self):
+        """Both players are out of the cells, within hand-signal range and in plain view."""
         a, b = (self.players[role].pos for role in ROLES)
         return (all(self.tile_at(pos) in self.sectors and self.tile_at(pos) != "." for pos in (a, b))
-                and self.can_see(a, b))
+                and self.can_see(a, b, max_range=SIGNAL_RANGE))
 
     def acoustic_transmission(self, start, end):
         """Return transmission factor in [0, 1] using map acoustics along the line."""
@@ -563,6 +822,9 @@ class CellBlockSession:
         pos = self.players[role].pos
         in_cell = self.tile_at(pos) == "."
         sector = self.sectors.get(self.tile_at(pos), "cell_block")
+        if not self.reunited and sector == "cell_block":
+            # Lockdown sweep: only the cells are safe until both players unbolt the gate.
+            return "allowed" if in_cell else "restricted"
         if phase == "free_time":
             if self.heat_level() >= 5 and sector in ("security", "maintenance", "storage", "perimeter"):
                 return "restricted"
@@ -610,12 +872,16 @@ class CellBlockSession:
 
     def voice_guard_risk(self, role):
         pos = self.players[role].pos
-        eff_r = VOICE_NOISE_RADIUS * (MASK_NOISE_FACTOR if self.is_masked(pos) else 1.0)
-        for guard in self.guards:
-            dist = math.dist(guard.pos, pos)
-            if dist <= min(eff_r, guard.hearing_range) * max(0.35, self.acoustic_transmission(pos, guard.pos)):
-                return True
-        return False
+        radius = VOICE_NOISE_RADIUS * (MASK_NOISE_FACTOR if self.is_masked(pos) else 1.0)
+        return any(self.guard_hears(guard, pos, radius) for guard in self.guards)
+
+    def guard_hears(self, guard, pos, radius):
+        """Whether a noise of this radius, already masked, reaches the guard."""
+        dist = math.dist(pos, guard.pos)
+        if guard.state == "frisking" or dist > min(radius, guard.hearing_range):
+            return False
+        effective = radius * self.acoustic_transmission(pos, guard.pos)
+        return effective > 0.5 and dist <= effective
 
     def dispatch_nearest_guard(self, pos, target_role, reason, exclude_id=""):
         best_guard = None
@@ -827,11 +1093,7 @@ class CellBlockSession:
             "max_ttl": int(0.85 * HZ),
         })
         for guard in self.guards:
-            if guard.state == "frisking":
-                continue
-            trans = self.acoustic_transmission(pos, guard.pos)
-            effective = radius * trans
-            if effective > 0.5 and math.dist(pos, guard.pos) <= min(effective, guard.hearing_range):
+            if self.guard_hears(guard, pos, radius):
                 guard.target = pos
                 guard.target_role = ""
                 guard.state = "investigating"
@@ -925,6 +1187,7 @@ class CellBlockSession:
                 npc.dir_z = 0.0
                 npc.state = "fighting"
                 npc.path = []
+                npc.say("That was MY dessert, Rico!" if i == 0 else "Say that again, Bruno!")
         self.emit_noise(self.brawl_spec["position"], self.brawl_spec["radius"], "brawl", maskable=False)
         msg = f"Canteen brawl broke out! ({reason})" if reason else "Canteen brawl broke out! Guard rushing to intervene!"
         self.push_event(msg, "warn")
@@ -966,6 +1229,44 @@ class CellBlockSession:
         self._path_cache[key] = tuple(path)
         return path
 
+    def _guard_route(self, start, target):
+        """Return (cell centres to walk through, whether the target itself is reachable).
+
+        Guards use every door that is currently open. If the target cannot be
+        reached, the route ends at the closest spot they can walk to.
+        """
+        steps = max(1, math.ceil(math.dist(start, target) / 0.15))
+        if all(self.can_stand(start[0] + (target[0] - start[0]) * i / steps,
+                              start[1] + (target[1] - start[1]) * i / steps)
+               for i in range(1, steps + 1)):
+            return [], True
+        start_cell = tuple(math.floor(v) for v in start)
+        goal_cell = tuple(math.floor(v) for v in target)
+        came_from = {start_cell: None}
+        queue = deque([start_cell])
+        best, best_dist = start_cell, math.inf
+        while queue:
+            cell = queue.popleft()
+            distance = math.dist((cell[0] + 0.5, cell[1] + 0.5), target)
+            if distance < best_dist:
+                best, best_dist = cell, distance
+            if cell == goal_cell:
+                best = cell
+                break
+            cx, cz = cell
+            for neighbor in ((cx - 1, cz), (cx + 1, cz), (cx, cz - 1), (cx, cz + 1)):
+                tile = self.tile(*neighbor)
+                if neighbor not in came_from and tile not in SOLID_TILES and not self.closed(tile):
+                    came_from[neighbor] = cell
+                    queue.append(neighbor)
+        path = []
+        cell = best
+        while cell is not None:
+            path.append((cell[0] + 0.5, cell[1] + 0.5))
+            cell = came_from[cell]
+        path.reverse()
+        return path[1:] or path, best == goal_cell
+
     def update_npcs_and_brawl(self, phase):
         if self.brawl_cd_ticks > 0:
             self.brawl_cd_ticks -= 1
@@ -997,11 +1298,24 @@ class CellBlockSession:
                 continue
 
             if npc.cell_bound:
-                nx = npc.home[0] + 0.65 * math.sin(self.ticks / HZ * 0.9 + npc.index * 1.2)
-                npc.dir_x = 1.0 if nx >= npc.x else -1.0
-                npc.dir_z = 0.0
-                npc.x, npc.z = nx, npc.home[1]
-                npc.state = "walking"
+                bars = (npc.home[0], npc.home[1] + 1.0)
+                if any(self.tile_at(p.pos) != "." and math.dist(p.pos, bars) <= AMBIENT_RANGE
+                       for p in self.players.values()):
+                    target = bars  # Lean on the bars to talk.
+                else:
+                    target = (npc.home[0] + 0.65 * math.sin(self.ticks / HZ * 0.9 + npc.index * 1.2),
+                              npc.home[1])
+                dx, dz = target[0] - npc.x, target[1] - npc.z
+                dist = math.hypot(dx, dz)
+                if dist > 1e-4:
+                    step = min(dist, 2.0 / HZ)
+                    npc.x += dx / dist * step
+                    npc.z += dz / dist * step
+                    npc.dir_x, npc.dir_z = dx / dist, dz / dist
+                    npc.state = "walking"
+                else:
+                    npc.dir_x, npc.dir_z = 0.0, 1.0
+                    npc.state = "idle"
                 continue
 
             if npc.archetype == "cook":
@@ -1055,6 +1369,22 @@ class CellBlockSession:
                     else:
                         npc.state = "idle"
 
+    def open_lockpick(self, role, lp, noise_pos=None):
+        self.open_minigame(role, "lockpick", lp["door_id"], {
+            "door_id": lp["door_id"],
+            "door_mark": lp["door_mark"],
+            "door_name": lp["name"],
+            "targets": list(self.lockpick_targets[lp["door_id"]]),
+            "pin": 0,
+            "height": 0.0,
+            "vel_dir": 1,
+            "pushing": False,
+            "armed": False,
+            "sweet": False,
+            "noise_pos": noise_pos,
+            "feedback": "Hold E to lift pin into the green sweet spot, then release",
+        })
+
     def near_lockpick_door(self, role):
         mark = self.near_access(self.players[role].pos)
         if not mark:
@@ -1078,14 +1408,15 @@ class CellBlockSession:
     def _attempt_lockpick_pin(self, role, mg):
         idx = mg["pin"]
         target = mg["targets"][idx]
+        # Wait for a fresh E press, so a key still held down cannot slip the next pin.
+        mg["pushing"] = mg["armed"] = False
         if abs(mg["height"] - target) <= 0.11:
             mg["pin"] += 1
             mg["height"] = 0.0
             mg["vel_dir"] = 1
             mg["sweet"] = False
             if mg["pin"] >= len(mg["targets"]):
-                door_id = mg["door_id"]
-                self.open_doors.add(door_id)
+                self.open_doors.add(self.doors[mg["door_mark"]]["id"])
                 self.minigames[role] = None
                 self.push_event(f"{role} lockpicked {mg['door_name']}!", "good")
                 for p in self.players.values():
@@ -1097,7 +1428,7 @@ class CellBlockSession:
             mg["vel_dir"] = 1
             mg["sweet"] = False
             mg["feedback"] = "Slip! Too loud — hold E and release in the green zone"
-            self.emit_noise(self.players[role].pos, 4.8, "lockpick_slip", maskable=True)
+            self.emit_noise(mg["noise_pos"] or self.players[role].pos, 4.8, "lockpick_slip", maskable=True)
 
     def update_minigames(self, inputs):
         for role in ROLES:
@@ -1109,10 +1440,14 @@ class CellBlockSession:
                 continue
             held = inputs.get(role, {}).get("held", ())
             if mg["kind"] == "lockpick":
-                if mg["door_id"] in self.open_doors:
+                if not self.closed(mg["door_mark"]):
                     self.cancel_minigame(role)
                     continue
-                if "use" in held:
+                if "use" not in held:
+                    if mg["pushing"]:
+                        self._attempt_lockpick_pin(role, mg)
+                    mg["armed"] = True
+                elif mg["armed"]:
                     mg["pushing"] = True
                     mg["height"] += mg["vel_dir"] * 0.78 / HZ
                     if mg["height"] >= 0.96:
@@ -1123,9 +1458,6 @@ class CellBlockSession:
                         mg["vel_dir"] = 1
                     target = mg["targets"][mg["pin"]]
                     mg["sweet"] = abs(mg["height"] - target) <= 0.11
-                elif mg["pushing"]:
-                    mg["pushing"] = False
-                    self._attempt_lockpick_pin(role, mg)
             elif mg["kind"] == "boat_hull":
                 if self.boat_repaired or not self.near_boat_hull(role):
                     self.cancel_minigame(role)
@@ -1413,6 +1745,9 @@ class CellBlockSession:
             if action == "use":
                 return
 
+        if action == "drop" and self.active_dialogue[role]:
+            self.active_dialogue[role] = {}
+            return
         if action == "use":
             self.act_use(role)
         elif action == "drop":
@@ -1430,17 +1765,34 @@ class CellBlockSession:
             player.signal_menu = False
             if sight:
                 self.players[SMUG if role == NAV else NAV].received = action
-                if role == NAV and action == self.clue:
-                    self.clue_delivered = True
+                if role == NAV and action in SYMBOLS:
+                    self.delivered_symbols.add(action)
                 player.feedback = "Sent " + action
             else:
                 player.feedback = "Signal blocked"
         elif action in SYMBOLS and role == SMUG and self.panel in ("active", "error"):
-            if action == self.clue and self.clue_delivered:
-                self.panel = "accepted"
-                self.open_doors.update("AB")
-            else:
-                self.panel = "error"
+            self.enter_panel_symbol(action)
+
+    def enter_panel_symbol(self, symbol):
+        player = self.players[SMUG]
+        total = len(self.clue_sequence)
+        if symbol != self.clue_sequence[self.panel_progress] or symbol not in self.delivered_symbols:
+            self.panel = "error"
+            self.panel_progress = 0
+            self.panel_entered = []
+            player.feedback = "Panel rejected the code · sequence reset! Check the order with your partner"
+            self.emit_noise(self.panel_position, 5.5, "panel_error", maskable=True)
+            return
+        self.panel_progress += 1
+        self.panel_entered.append(symbol)
+        if self.panel_progress < total:
+            self.panel = "active"
+            player.feedback = f"Symbol {self.panel_progress}/{total} accepted"
+            return
+        self.panel = "accepted"
+        self.open_doors.update("AB")
+        player.feedback = "Code accepted · meet your partner in the lower corridor"
+        self.push_event("Gallery gates open! Meet in the lower corridor", "good")
 
     def act_cover(self, role):
         player = self.players[role]
@@ -1463,7 +1815,14 @@ class CellBlockSession:
             player.feedback = "Disembarked from boat"
             return
         if self.near_starting_door(role):
-            self.open_doors.add(self.doors[self.starting_doors[role]]["id"])
+            mark = self.starting_doors[role]
+            lp = self.cell_locks.get(mark)
+            if lp:
+                # The lock rattles on the gallery side of the door, where a guard can hear it.
+                x, z = min(self.door_cells[mark], key=lambda cell: math.dist(player.pos, cell))
+                self.open_lockpick(role, lp, noise_pos=(x, z + 0.8))
+            else:
+                self.open_doors.add(self.doors[mark]["id"])
             return
         if self.tunnel and self.tunnel_open:
             if self.near_tunnel_entry(role):
@@ -1543,6 +1902,17 @@ class CellBlockSession:
                         p.feedback = "Test failed: leak forward — shift plank BOW (lower slot #)"
                 return
         if role == SMUG and self.near_panel() and self.panel != "accepted":
+            if not self.panel_repaired:
+                if self.has_item(role, "copper_wire"):
+                    self.consume_item(role, "copper_wire")
+                    self.panel_repaired = True
+                    self.push_event("Smuggler rewired the Gallery Panel with copper wire!", "good")
+                    player.feedback = "Panel powered! Get the 3 symbols from your partner at the central bars"
+                    self.players[other].feedback = "Gallery Panel powered! Signal your 3 tattoo symbols at the bars"
+                else:
+                    player.feedback = ("Panel wiring is severed — needs Copper Wire from West Gallery "
+                                       "via the central bars")
+                return
             if not player.received:
                 player.feedback = "Receive a signal before using the panel"
                 return
@@ -1554,18 +1924,7 @@ class CellBlockSession:
             lp = self.near_lockpick_door(role)
             if lp:
                 if self.has_item(role, lp["required_item"]):
-                    door_name = self.doors[lp["door_mark"]]["name"]
-                    self.open_minigame(role, "lockpick", lp["door_id"], {
-                        "door_id": lp["door_id"],
-                        "door_name": door_name,
-                        "targets": list(self.lockpick_targets[lp["door_id"]]),
-                        "pin": 0,
-                        "height": 0.0,
-                        "vel_dir": 1,
-                        "pushing": False,
-                        "sweet": False,
-                        "feedback": "Hold E to lift pin into the green sweet spot, then release",
-                    })
+                    self.open_lockpick(role, lp)
                 else:
                     player.feedback = "Locked · bring the Service Key from Security"
                 return
@@ -1619,7 +1978,7 @@ class CellBlockSession:
 
         # 4. Stash or retrieve at mattress.
         stash = self.nearest_stash(role)
-        if stash:
+        if stash and (stash["items"] or self.inventory[role] or not self.talkable_npc(role)):
             if self.inventory[role] and len(stash["items"]) < stash["capacity"]:
                 stashed = self.take_carried_item(role, allow_bulky=False)
                 stashed["state"] = "stashed"
@@ -1652,15 +2011,12 @@ class CellBlockSession:
 
         # 6. Hire a Canteen Brawler (costs 1 Favor Token earned at Pool).
         brawler = self.near_brawler(role)
-        if brawler and self.brawl_active_ticks <= 0:
+        if brawler and self.brawl_active_ticks <= 0 and self.favors[role] >= 1:
             if self.brawl_cd_ticks > 0:
                 player.feedback = f"{brawler.name} is laying low ({math.ceil(self.brawl_cd_ticks / HZ)}s)"
                 return
-            if self.favors[role] >= 1:
-                self.favors[role] -= 1
-                self.start_brawl(f"{role} hired {brawler.name}")
-                return
-            player.feedback = f"{brawler.name}: Win at the Pool Table for a Favor Token first!"
+            self.favors[role] -= 1
+            self.start_brawl(f"{role} hired {brawler.name}")
             return
 
         # 7. Open 2.5D Power Sabotage Minigame at Utilities Power Station.
@@ -1710,6 +2066,188 @@ class CellBlockSession:
                     "feedback": "Chef Sal: Pick 2 portions (1 Salad · 2 Stew · 3 Mash)",
                 })
                 return
+
+        # 9. Talk to a nearby inmate. Every other interaction takes priority.
+        npc = self.talkable_npc(role)
+        if npc:
+            self.talk_to(role, npc)
+
+    # --- NPC Dialogue ---
+
+    def talk_anchor(self, role, npc):
+        """The spot a player has to be close to in order to talk to this NPC."""
+        if not npc.cell_bound:
+            return npc.pos
+        pos = self.players[role].pos
+        if self.tile_at(pos) == ".":
+            # Neighbours of the starting cells whisper through the shared wall.
+            side = 3.0 if pos[0] > npc.home[0] else -3.0
+            return (npc.home[0] + side, pos[1])
+        return (npc.home[0], npc.home[1] + 1.0)
+
+    def can_talk(self, role, npc, max_range=None):
+        if npc.state == "fighting":
+            return False
+        if max_range is None:
+            max_range = COOK_TALK_RANGE if npc.archetype == "cook" else TALK_RANGE
+        pos = self.players[role].pos
+        if math.dist(pos, self.talk_anchor(role, npc)) > max_range:
+            return False
+        if not npc.cell_bound:
+            return self.can_see(pos, npc.pos)
+        # Through the cell bars, or through the wall between two neighbouring cells.
+        return self.tile_at(pos) == "." or self.can_see(pos, (npc.home[0], npc.home[1] + 2.0))
+
+    def talkable_npc(self, role):
+        pos = self.players[role].pos
+        return min((npc for npc in self.npcs if self.can_talk(role, npc)),
+                   key=lambda npc: math.dist(pos, npc.pos), default=None)
+
+    def story_stages(self, role):
+        """Dialogue stages that apply to this player, most recent first."""
+        if self.reunited:
+            stages = []
+            if self.boat_timber_delivered:
+                stages.append("boat")
+            if self.tunnel_stage >= 1 or self.tunnel_open:
+                stages.append("tunnel")
+            return [*stages, "escape"]
+        if self.closed(self.starting_doors[role]):
+            return ["cells", "wire", "escape"]
+        if not self.panel_repaired:
+            return ["wire", "escape"]
+        return ["gate" if self.panel == "accepted" else "code", "escape"]
+
+    def npc_line(self, role, npc):
+        """Return the NPC's (stage, line) for this player's progress."""
+        script = DIALOGUE[npc.id]
+        stage = next(stage for stage in self.story_stages(role) if stage in script)
+        return stage, script[stage]
+
+    def talk_to(self, role, npc):
+        stage, line = self.npc_line(role, npc)
+        self.active_dialogue[role] = {
+            "npc_id": npc.id,
+            "speaker": npc.name,
+            "archetype": npc.archetype,
+            "text": line.text,
+            "hint": line.hint,
+            "ticks": DIALOGUE_TICKS,
+        }
+        npc.say(line.bubble)
+        if line.clue and (npc.id, stage) not in self.revealed_clues:
+            self.revealed_clues.add((npc.id, stage))
+            self.push_event(f"{npc.name}: {line.hint}", "info")
+
+    def update_dialogue(self):
+        for role, dialogue in self.active_dialogue.items():
+            if not dialogue:
+                continue
+            dialogue["ticks"] -= 1
+            npc = self.npc_by_id[dialogue["npc_id"]]
+            if (dialogue["ticks"] <= 0 or npc.state == "fighting"
+                    or math.dist(self.players[role].pos, self.talk_anchor(role, npc)) > DIALOGUE_LEAVE_RANGE):
+                self.active_dialogue[role] = {}
+        for npc in self.npcs:
+            if npc.speech_ticks > 0:
+                npc.speech_ticks -= 1
+            if npc.ambient_cd > 0:
+                npc.ambient_cd -= 1
+            if self.reunited or not npc.cell_bound:
+                continue
+            # Cell Block inmates call out on their own when someone walks up.
+            near = next((role for role in ROLES if self.can_talk(role, npc, AMBIENT_RANGE)), "")
+            if near and not npc.ambient_near and npc.ambient_cd <= 0 and npc.speech_ticks <= 0:
+                npc.say(self.npc_line(near, npc)[1].bubble)
+                npc.ambient_cd = AMBIENT_CD_TICKS
+            npc.ambient_near = bool(near)
+
+    # --- Level 1 Reunion & Objectives ---
+
+    def near_reunion(self, role):
+        pos = self.players[role].pos
+        return (not self.reunited and self.tile_at(pos) == "m"
+                and math.dist(pos, self.reunion_point) <= REUNION_RADIUS)
+
+    def reunion_ready(self):
+        return all(self.near_reunion(role) for role in ROLES)
+
+    def update_reunion(self, inputs):
+        if self.reunited:
+            return
+        if self.reunion_ready() and all(
+            "use" in inputs.get(role, {}).get("held", ()) and not self.is_being_frisked(role)
+            for role in ROLES
+        ):
+            self.reunion_hold_ticks += 1
+        else:
+            self.reunion_hold_ticks = max(0, self.reunion_hold_ticks - REUNION_DECAY)
+        if self.reunion_hold_ticks >= REUNION_HOLD_TICKS:
+            self.reunited = True
+            self.open_doors.add("Y")
+            text = "Courtyard Gate unbolted! Cell block sweep ended — explore the prison to plan your escape."
+            self.push_event(text, "good")
+            for player in self.players.values():
+                player.feedback = text
+
+    def objective(self, role):
+        if self.mode == "won":
+            return "Escaped together!"
+        if not self.reunited:
+            return self.level_one_objective(role)
+        if role in self.boat_boarded:
+            return f"On board the boat · wait for your partner ({len(self.boat_boarded)}/2)"
+        if role in self.tunnel_ready:
+            return f"Wait for your partner at the coastal tunnel exit ({len(self.tunnel_ready)}/2)"
+        if self.boat_repaired:
+            return "Boat repaired! Both board at the dock to escape"
+        if self.tunnel_open:
+            return "Tunnel open! Both crawl through the Navigator's cell to escape"
+        if self.boat_timber_delivered:
+            return "Fit the timber plank at the boat and test it at the Dock Lever"
+        if self.has_item(role, "boat_timber"):
+            return "Carry the Boat Timber to the south dock"
+        if self.tunnel_stage > 0:
+            return f"Finish the tunnel in the Navigator's cell ({self.tunnel_stage}/{self.tunnel['stages']})"
+        if self.has_item(role, "metal_spoon"):
+            return "Dig a tunnel in the corner of the Navigator's cell"
+        return "Plan your escape: Metal Spoon for a tunnel, or Boat Timber for the old boat"
+
+    def level_one_objective(self, role):
+        navigator = role == NAV
+        if self.closed(self.starting_doors[role]):
+            return ("Act 1 · Open your cell door when the West Officer walks away" if navigator
+                    else "Act 1 · Pick your cell lock: 2 pins, release E in the green zone")
+        if not self.panel_repaired:
+            wire = self.items["copper_wire"]
+            passed = wire["state"] == "pass_through"
+            if navigator:
+                if passed or wire["holder"] == SMUG:
+                    return "Act 2 · Stay hidden while the Smuggler rewires the Gallery Panel"
+                if wire["holder"] == NAV:
+                    return "Act 2 · Pass the Copper Wire through the central bars"
+                if wire["state"] == "stashed":
+                    return "Act 2 · Take the Copper Wire from the mattress to the central bars"
+                return "Act 2 · Find the Copper Wire in the West Gallery"
+            if wire["holder"] == SMUG:
+                return "Act 2 · Rewire the Gallery Panel with the Copper Wire"
+            if passed:
+                return "Act 2 · Take the Copper Wire from the central bars"
+            return "Act 2 · The Gallery Panel needs Copper Wire. Meet your partner at the central bars"
+        if self.panel != "accepted":
+            sent, total = len(self.delivered_symbols), len(self.clue_sequence)
+            if navigator:
+                if sent < total:
+                    return f"Act 2 · Signal your 3 tattoo symbols in order at the bars ({sent}/{total})"
+                return "Act 2 · Stay hidden while the Smuggler enters the code"
+            if sent < total:
+                return f"Act 2 · Read your partner's signals at the central bars ({sent}/{total})"
+            return f"Act 2 · Enter the 3 symbols in order at the panel ({self.panel_progress}/{total})"
+        if self.reunion_ready():
+            return "Act 3 · Both hold E to unbolt the Courtyard Gate"
+        if self.near_reunion(role):
+            return "Act 3 · Wait for your partner at the Courtyard Gate"
+        return "Act 3 · Meet at the Courtyard Gate in the lower corridor"
 
     def act_drop(self, role, sight):
         player = self.players[role]
@@ -1763,9 +2301,11 @@ class CellBlockSession:
 
     # --- Guard AI, Frisking & Capture ---
 
-    def guard_sees(self, guard, pos):
+    def guard_sees(self, guard, pos, role=""):
         blackout = self.blackout_ticks > 0
         v_range = guard.vision_range * (0.84 if blackout else 1.0)
+        if role and self.crouching[role] and not self.bulky[role]:
+            v_range *= CROUCH_VISION_FACTOR
         fov_cos = BLACKOUT_FOV_COS if blackout else guard.fov_cos
         dist = math.dist(guard.pos, pos)
         if dist > v_range:
@@ -1776,6 +2316,22 @@ class CellBlockSession:
                 return False
         return self.can_see(guard.pos, pos, max_range=v_range)
 
+    def navigate_guard(self, guard, tx, tz, speed_mult=1.0):
+        """Walk to a target around obstacles. True once there, or as close as possible."""
+        # Doors only ever open during a match, so their count identifies the layout.
+        key = (math.floor(tx), math.floor(tz), len(self.open_doors))
+        if guard.nav_key != key:
+            guard.nav_key = key
+            guard.nav_path, guard.nav_exact = self._guard_route(guard.pos, (tx, tz))
+        if guard.nav_path:
+            if self.move_guard_toward(guard, *guard.nav_path[0], speed_mult):
+                if math.dist(guard.pos, guard.nav_path[0]) <= 0.08:
+                    guard.nav_path.pop(0)
+                else:
+                    guard.nav_key = None  # Pushed off the route: plan again next tick.
+            return False
+        return not guard.nav_exact or self.move_guard_toward(guard, tx, tz, speed_mult)
+
     def move_guard_toward(self, guard, tx, tz, speed_mult=1.0):
         dx, dz = tx - guard.x, tz - guard.z
         dist = math.hypot(dx, dz)
@@ -1784,14 +2340,12 @@ class CellBlockSession:
         guard.face(tx, tz)
         step = min(dist, (guard.speed * speed_mult * self.heat_speed_mult()) / HZ)
         nx, nz = guard.x + dx / dist * step, guard.z + dz / dist * step
-        moved = False
+        old = guard.pos
         if self.can_stand(nx, guard.z):
             guard.x = nx
-            moved = True
         if self.can_stand(guard.x, nz):
             guard.z = nz
-            moved = True
-        return not moved
+        return math.dist(old, guard.pos) <= 1e-6  # Blocked.
 
     def capture(self, reason):
         self.captures += 1
@@ -1825,8 +2379,10 @@ class CellBlockSession:
         self.tunnel_traversed.clear()
         self.tunnel_ready = []
         self.boat_boarded.clear()
+        self.reunion_hold_ticks = 0
         for role in ROLES:
             self.minigames[role] = None
+            self.active_dialogue[role] = {}
         for guard in self.guards:
             guard.reset()
         for cam in self.cameras:
@@ -1871,7 +2427,7 @@ class CellBlockSession:
                 if self.frisk_grace[role] > 0:
                     continue
                 pos = self.players[role].pos
-                if not self.guard_sees(guard, pos):
+                if not self.guard_sees(guard, pos, role):
                     continue
                 access = self.sector_access(role, phase)
                 visible_illegal = self.has_visible_contraband(role)
@@ -1879,7 +2435,8 @@ class CellBlockSession:
                 in_canteen = self.sectors.get(tile, "") == "mess_hall"
                 meal_alibi = in_canteen and self.tray_cover_ticks[role] > 0 and not self.bulky[role]
                 if access == "restricted":
-                    rate = 2.0
+                    sweep = not self.reunited and self.sectors.get(tile) == "cell_block"
+                    rate = SWEEP_SUSPICION_RATE if sweep else 2.0
                     immediate_capture = True
                 elif self.bulky[role]:
                     rate = 1.6
@@ -1937,7 +2494,7 @@ class CellBlockSession:
             if guard.state == "curious":
                 continue
             if guard.state == "investigating" and guard.target is not None:
-                reached = self.move_guard_toward(guard, guard.target[0], guard.target[1], speed_mult=1.2)
+                reached = self.navigate_guard(guard, guard.target[0], guard.target[1], speed_mult=1.2)
                 if (not guard.target_role and self.tunnel and (self.tunnel_stage >= 1 or self.tunnel_open)
                         and not self.tunnel_covered and math.dist(guard.pos, self.tunnel["entry"]) <= 1.25):
                     self.capture("exposed tunnel discovered")
@@ -1963,7 +2520,7 @@ class CellBlockSession:
                     guard.pause_ticks -= 1
                 else:
                     tx, tz = guard.waypoints[guard.wp_index]
-                    if self.move_guard_toward(guard, tx, tz):
+                    if self.navigate_guard(guard, tx, tz):
                         guard.wp_index = (guard.wp_index + 1) % len(guard.waypoints)
                         guard.pause_ticks = guard.pause_duration
 
@@ -2064,6 +2621,11 @@ class CellBlockSession:
         phase, _ = self.routine_state()
 
         for role in ROLES:
+            player = self.players[role]
+            if player.feedback_ticks > 0:
+                player.feedback_ticks -= 1
+                if player.feedback_ticks == 0:
+                    player.feedback = ""
             if self.frisk_grace[role] > 0:
                 self.frisk_grace[role] -= 1
             if self.step_noise_cd[role] > 0:
@@ -2117,10 +2679,8 @@ class CellBlockSession:
 
         self.update_minigames(inputs)
 
-        if not self.reunited and all(self.tile_at(p.pos) == "m" for p in self.players.values()):
-            self.reunited = True
-            self.open_doors.add("Y")
-
+        self.update_reunion(inputs)
+        self.update_dialogue()
         self.update_tunnel(inputs)
         if self.mode == "won":
             return
@@ -2138,7 +2698,14 @@ class CellBlockSession:
         if role in self.boat_boarded:
             return f"On board boat ({len(self.boat_boarded)}/2) · E or move to disembark"
         if self.near_starting_door(role):
+            if self.starting_doors[role] in self.cell_locks:
+                return "E   Pick your cell lock (2 pins)"
             return "E   Open cell door"
+        if self.near_reunion(role):
+            if self.reunion_ready():
+                percent = int(100 * self.reunion_hold_ticks / REUNION_HOLD_TICKS)
+                return f"Hold E together   Unbolt Courtyard Gate ({percent}%)"
+            return "Courtyard Gate · needs both players to unbolt"
         if self.tunnel:
             if self.tunnel_open:
                 if self.near_tunnel_entry(role):
@@ -2176,7 +2743,14 @@ class CellBlockSession:
                     return f"E   Pick lock on {self.doors[lp['door_mark']]['name']} (Service Key)"
                 return f"{self.doors[lp['door_mark']]['name']} · Locked (needs Service Key)"
         if role == SMUG and self.near_panel() and self.panel != "accepted":
-            return "E   Open panel"
+            if not self.panel_repaired:
+                if self.has_item(role, "copper_wire"):
+                    return "E   Rewire panel with Copper Wire"
+                return "Panel wiring severed · needs Copper Wire from West Gallery"
+            step = f"{self.panel_progress}/{len(self.clue_sequence)}"
+            if self.panel in ("active", "error"):
+                return f"Enter symbol 1 / 2 / 3 ({step})"
+            return f"E   Open panel ({step})"
         pt = self.nearest_pass_through(role)
         if pt and pt["item"]:
             return f"E   Take {self.items[pt['item']]['name']} ({pt['name']})"
@@ -2203,16 +2777,21 @@ class CellBlockSession:
                 return f"Power breakers resetting ({math.ceil(self.power_cd_ticks / HZ)}s)"
             return "E   Sabotage Power Station (25s Blackout · 2.5D)"
         brawler = self.near_brawler(role)
-        if brawler and self.brawl_active_ticks <= 0:
+        if brawler and self.brawl_active_ticks <= 0 and self.favors[role] >= 1:
             if self.brawl_cd_ticks > 0:
                 return f"{brawler.name} laying low ({math.ceil(self.brawl_cd_ticks / HZ)}s)"
-            if self.favors[role] >= 1:
-                return f"E   Hire {brawler.name} to start Canteen Brawl (1 Favor)"
-            return f"{brawler.name} · Earn 1 Favor at Pool Table to hire a brawl"
+            return f"E   Hire {brawler.name} to start Canteen Brawl (1 Favor)"
         act_station = self.near_activity(role)
         if act_station:
             return f"E   Use {act_station['name']} (2.5D)"
-        return ""
+        if self.reunited:
+            # Doors and notes show their own hint and take the E press first.
+            pos = self.players[role].pos
+            mark = self.near_access(pos)
+            if self.near_inspection(pos) or (self.closed(mark) and self.doors[mark]["access"] == "manual"):
+                return ""
+        npc = self.talkable_npc(role)
+        return f"E   Talk to {npc.name}" if npc else ""
 
     def view(self, role):
         player = self.players[role]
@@ -2245,9 +2824,22 @@ class CellBlockSession:
             "meal_alibi": round(self.tray_cover_ticks[role] / HZ, 1),
             "favors": self.favors[role],
             "prompt": self.context_prompt(role, phase),
+            "objective": self.objective(role),
+            "panel_repaired": self.panel_repaired,
+            "panel_progress": self.panel_progress,
+            "panel_length": len(self.clue_sequence),
+            "panel_entered": list(self.panel_entered),
+            "clue_sequence": list(self.clue_sequence) if role == NAV and self.tattoo_open else [],
+            "reunion_ready": self.reunion_ready(),
+            "reunion_hold": round(min(1.0, self.reunion_hold_ticks / REUNION_HOLD_TICKS), 3),
         }
+        dialogue = self.active_dialogue[role]
+        hud["dialogue"] = {
+            **{key: value for key, value in dialogue.items() if key != "ticks"},
+            "ttl": round(dialogue["ticks"] / HZ, 2),
+        } if dialogue else {}
         if role == NAV:
-            hud["clue"] = self.clue if self.tattoo_open else ""
+            hud["clue"] = " → ".join(self.clue_sequence) if self.tattoo_open else ""
         else:
             hud.update(panel=self.panel, near_panel=self.near_panel())
         if self.reunited:
@@ -2270,6 +2862,9 @@ class CellBlockSession:
                 "pos": npc.pos,
                 "dir": (npc.dir_x, npc.dir_z),
                 "state": npc.state,
+                "speech": npc.speech if npc.speech_ticks > 0 else "",
+                "speech_ttl": round(npc.speech_ticks / HZ, 2),
+                "can_talk": self.can_talk(role, npc),
             }
             for npc in self.npcs
         ]
@@ -2290,8 +2885,10 @@ class CellBlockSession:
                 "radioing": guard.radio_ticks > 0,
             }
             if focus_ready:
+                chasing = guard.state in ("curious", "investigating") and guard.target is not None
                 gview["patrol_preview"] = {
-                    "next": guard.waypoints[guard.wp_index],
+                    "next": guard.target if chasing else guard.waypoints[guard.wp_index],
+                    "chasing": chasing,
                     "pause_left": round(guard.pause_ticks / HZ, 1),
                 }
             visible_guards[guard.id] = gview
@@ -2452,7 +3049,9 @@ class CellBlockSession:
         other = SMUG if role == NAV else NAV
         other_player = self.players[other]
         clarity, p_dist = self.voice_clarity(role, other)
-        result["partner"] = other_player.pos
+        result["partner_in_sight"] = self.partner_visible()
+        if result["partner_in_sight"] or (self.reunited and self.can_see(player.pos, other_player.pos)):
+            result["partner"] = other_player.pos
         result["partner_info"] = {
             "role": other,
             "sector": self.sectors.get(self.tile_at(other_player.pos), "cell_block"),

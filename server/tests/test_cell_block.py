@@ -1,8 +1,36 @@
+import math
 import unittest
 from copy import deepcopy
 
-from server.cell_block import CellBlockSession, load_map, validate_map
-from server.session import NAV, SMUG
+from server.cell_block import CROUCH_VISION_FACTOR, DIALOGUE, SIGNAL_RANGE, CellBlockSession, load_map, validate_map
+from server.session import HZ, NAV, ROLES, SMUG, SYMBOLS
+
+
+def ignore_players(game):
+    """Let a test place players freely: guards and cameras never notice them."""
+    game.frisk_grace = {role: 10**9 for role in ROLES}
+
+
+def place(game, role, x, z):
+    game.players[role].x, game.players[role].z = x, z
+
+
+def guard_by_id(game, guard_id):
+    return next(guard for guard in game.guards if guard.id == guard_id)
+
+
+def npc_view(game, role, npc_id):
+    return next(npc for npc in game.view(role)["npcs"] if npc["id"] == npc_id)
+
+
+def pick_current_lock(game, role):
+    """Set every remaining pin by holding E and releasing it in the green zone."""
+    for _ in range(len(game.minigames[role]["targets"]) - game.minigames[role]["pin"]):
+        for _ in range(200):
+            game.tick({role: {"held": ["use"]}})
+            if game.minigames[role]["sweet"]:
+                break
+        game.tick({})
 
 
 class CellBlockTests(unittest.TestCase):
@@ -13,40 +41,96 @@ class CellBlockTests(unittest.TestCase):
         n.x, n.z = 3.5, 5.5
         s.x, s.z = 3.5, 7.5
         self.assertTrue(game.can_see(n.pos, s.pos))
-        self.assertIn("partner", game.view(NAV))
-        self.assertIn("partner", game.view(SMUG))
+        for role in ROLES:
+            self.assertNotIn("partner", game.view(role))
+            self.assertFalse(game.view(role)["partner_in_sight"])
         game.tick({NAV: {"press": ["signal", game.clue]}})
         self.assertFalse(s.received)
-        n.z = 7.1
+        self.assertFalse(game.delivered_symbols)
+        n.z = 7.4
         self.assertTrue(game.partner_visible())
+        self.assertEqual(game.view(NAV)["partner"], s.pos)
 
-    def test_gate_requires_correct_symbol_delivered_by_partner(self):
+    def test_signals_reach_across_the_bars_but_not_to_the_panel(self):
         game = CellBlockSession()
+        ignore_players(game)
         n, s = game.players[NAV], game.players[SMUG]
-        n.x, n.z = 17.5, 10.5
-        s.x, s.z = 23.5, 10.5
+        place(game, NAV, 17.5, 10.5)
+        place(game, SMUG, 23.5, 10.5)
+        self.assertTrue(game.can_see(n.pos, s.pos))
+        self.assertGreater(math.dist(n.pos, s.pos), SIGNAL_RANGE)
+        game.tick({NAV: {"press": ["signal", game.clue]}})
+        self.assertEqual(s.received, "")
+        self.assertEqual(n.feedback, "Signal blocked")
+        self.assertFalse(game.view(NAV)["partner_in_sight"])
+        self.assertNotIn("partner", game.view(NAV))
+
+        place(game, SMUG, 19.5, 10.5)
+        game.tick({NAV: {"press": ["signal", game.clue]}})
+        self.assertEqual(s.received, game.clue)
+        self.assertEqual(game.delivered_symbols, {game.clue})
+        self.assertTrue(game.view(SMUG)["partner_in_sight"])
+        self.assertIn("partner", game.view(SMUG))
+
+    def test_partner_stays_visible_at_distance_only_after_reunion(self):
+        game = CellBlockSession()
+        place(game, NAV, 4.5, 16.0)
+        place(game, SMUG, 12.5, 16.0)
+        self.assertNotIn("partner", game.view(NAV))
+        game.reunited = True
+        self.assertIn("partner", game.view(NAV))
+        self.assertFalse(game.view(NAV)["partner_in_sight"])
+        place(game, SMUG, 12.5, 19.5)
+        self.assertNotIn("partner", game.view(NAV))
+
+    def test_panel_rejects_a_correct_symbol_that_was_never_signalled(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        game.panel_repaired = True
+        place(game, SMUG, 23.5, 10.5)
+        game.players[SMUG].received = "NOW"
         game.tick({SMUG: {"press": ["use", game.clue]}})
-        self.assertEqual(game.panel, "idle")
-        self.assertNotIn("A", game.open_doors)
-        game.tick({NAV: {"press": ["signal", "NOW"]}, SMUG: {"press": ["use", game.clue]}})
         self.assertEqual(game.panel, "error")
+        self.assertEqual(game.panel_progress, 0)
         self.assertNotIn("A", game.open_doors)
-        game.tick({NAV: {"press": ["signal", game.clue]}, SMUG: {"press": [game.clue]}})
-        self.assertEqual(game.panel, "accepted")
-        self.assertTrue({"A", "B"} <= game.open_doors)
 
-    def test_courtyard_gate_stays_open_after_reunion(self):
+    def test_courtyard_gate_needs_both_players_holding_and_stays_open(self):
         game = CellBlockSession()
-        n, s = game.players[NAV], game.players[SMUG]
-        n.x, n.z = 17.5, 16.5
+        ignore_players(game)
+        both = {role: {"held": ["use"]} for role in ROLES}
+        place(game, NAV, 17.5, 16.5)
+        place(game, SMUG, 10.5, 15.5)
         self.assertFalse(game.can_stand(17.5, 17.5))
-        game.tick({})
+
+        # Being in the corridor is not enough, and neither is holding from afar.
+        for _ in range(100):
+            game.tick(both)
+        self.assertFalse(game.view(NAV)["hud"]["reunion_ready"])
         self.assertNotIn("Y", game.view(NAV)["doors"])
 
-        s.x, s.z = 18.5, 15.5
-        game.tick({})
+        # Side by side, one player alone cannot move the bolt.
+        place(game, SMUG, 18.5, 15.5)
+        for _ in range(100):
+            game.tick({NAV: {"held": ["use"]}})
+        self.assertTrue(game.view(NAV)["hud"]["reunion_ready"])
+        self.assertEqual(game.view(NAV)["hud"]["reunion_hold"], 0.0)
+
+        # Letting go early loses the progress.
+        for _ in range(60):
+            game.tick(both)
+        self.assertAlmostEqual(game.view(SMUG)["hud"]["reunion_hold"], 60 / 72, places=2)
+        for _ in range(12):
+            game.tick({SMUG: {"held": ["use"]}})
+        self.assertEqual(game.view(SMUG)["hud"]["reunion_hold"], 0.0)
+
+        for _ in range(71):
+            game.tick(both)
+        self.assertFalse(game.reunited)
+        game.tick(both)
+        self.assertTrue(game.reunited)
         self.assertTrue(game.can_stand(17.5, 17.5))
-        n.z = 19.5
+        self.assertTrue(any("Courtyard Gate unbolted" in event["text"] for event in game.view(NAV)["events"]))
+        place(game, NAV, 17.5, 19.5)
         game.tick({})
         self.assertEqual(game.view(NAV)["sector"], "courtyard")
         self.assertEqual(game.view(SMUG)["sector"], "corridor")
@@ -59,7 +143,8 @@ class CellBlockTests(unittest.TestCase):
         s.x, s.z = 18.5, 23.5
         self.assertFalse(game.can_stand(18.5, 21.5))
         for role in (NAV, SMUG):
-            self.assertIn("partner", game.view(role))
+            self.assertFalse(game.view(role)["partner_in_sight"])
+            self.assertNotIn("partner", game.view(role))
         game.tick({NAV: {"press": ["signal", "NOW"]}})
         self.assertFalse(s.received)
         n.x, s.x = 16.5, 16.5
@@ -537,6 +622,8 @@ class CellBlockTests(unittest.TestCase):
         bruno = game.npc_by_id["brawler_bruno"]
         n.x, n.z = bruno.x, bruno.z
         game.tick({NAV: {"press": ["use"]}})
+        self.assertTrue(npc_view(game, NAV, "brawler_bruno")["speech"])
+        self.assertEqual(game.view(NAV)["hud"]["dialogue"], {})
         self.assertEqual(game.favors[NAV], 0)
         self.assertGreater(game.brawl_active_ticks, 0)
         self.assertEqual(bruno.state, "fighting")
@@ -674,6 +761,7 @@ class CellBlockTests(unittest.TestCase):
         g = game.guards[0]
         n.x, n.z = g.x - 2.5, g.z
         self.assertTrue(game.voice_guard_risk(NAV))
+        self.assertFalse(game.voice_guard_risk(SMUG))
         game.tick({NAV: {"held": ["noise"]}})
         self.assertTrue(game.speaking[NAV])
         self.assertTrue(any(noise["kind"] == "voice" for noise in game.noises))
@@ -689,3 +777,434 @@ class CellBlockTests(unittest.TestCase):
         self.assertTrue(any(it["id"] == "metal_spoon" for it in pinfo["inventory"]))
         self.assertTrue(pinfo["crouching"])
         self.assertTrue(any("Metal Spoon" in ev["text"] for ev in v["events"]))
+
+    # --- Guard AI ---
+
+    def test_all_guards_complete_full_patrol_loops(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        visited = {guard.id: [0] for guard in game.guards}
+        for _ in range(60 * HZ):
+            heading = {guard.id: guard.wp_index for guard in game.guards}
+            game.tick({})
+            for guard in game.guards:
+                index = heading[guard.id]
+                if guard.wp_index != index:
+                    # Guards only move on once they really stand on the waypoint.
+                    self.assertLessEqual(math.dist(guard.pos, guard.waypoints[index]), 0.1, guard.id)
+                    visited[guard.id].append(index)
+        self.assertEqual(len(visited), 5)
+        for guard in game.guards:
+            count = len(guard.waypoints)
+            expected = [i % count for i in range(len(visited[guard.id]))]
+            self.assertEqual(visited[guard.id], expected, guard.id)
+            self.assertGreater(len(expected), count, f"{guard.id} did not finish a full loop")
+
+    def test_map_validation_rejects_a_patrol_through_furniture(self):
+        data = deepcopy(load_map())
+        guard = next(g for g in data["guards"] if g["id"] == "courtyard_patrol")
+        guard["waypoints"] = [[17.5, 19.5], [17.5, 26.5]]
+        with self.assertRaisesRegex(ValueError, "Blocked patrol leg for guard courtyard_patrol"):
+            validate_map(data)
+
+    def test_blocked_guard_reports_it_instead_of_pretending_to_move(self):
+        game = CellBlockSession()
+        guard = guard_by_id(game, "courtyard_patrol")
+        guard.x, guard.z = 17.5, 20.69  # Right above the crate stack, moving straight down.
+        self.assertTrue(game.move_guard_toward(guard, 17.5, 26.5))
+        self.assertEqual(guard.pos, (17.5, 20.69))
+
+    def test_guard_investigates_around_obstacles_and_resumes_patrol(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        guard = guard_by_id(game, "courtyard_patrol")
+        # Straight line blocked by crates (courtyard), then by walls and tables (mess hall).
+        for start, target in (((18.5, 19.5), (18.5, 24.5)), ((17.5, 26.5), (13.5, 33.5))):
+            guard.reset()
+            guard.x, guard.z = start
+            guard.state = "investigating"
+            guard.target = target
+            guard.alert_ticks = 30 * HZ
+            for _ in range(20 * HZ):
+                game.tick({})
+                if math.dist(guard.pos, target) <= 0.1:
+                    break
+            self.assertLessEqual(math.dist(guard.pos, target), 0.1)
+            guard.alert_ticks = 0
+            waypoint = guard.waypoints[guard.wp_index]
+            for _ in range(20 * HZ):
+                game.tick({})
+                if math.dist(guard.pos, waypoint) <= 0.1:
+                    break
+            self.assertEqual(guard.state, "patrol")
+            self.assertLessEqual(math.dist(guard.pos, waypoint), 0.1)
+
+    def test_guard_gives_up_on_an_unreachable_target(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        guard = guard_by_id(game, "gallery_west")
+        guard.state = "investigating"
+        guard.target = (19.5, 10.5)  # Other side of the gallery bars.
+        guard.alert_ticks = 8 * HZ
+        for _ in range(7 * HZ):
+            game.tick({})
+        self.assertLess(math.dist(guard.pos, guard.target), 2.1)
+        for _ in range(3 * HZ):
+            game.tick({})
+        self.assertEqual(guard.state, "patrol")
+
+    def test_crouching_shortens_guard_vision(self):
+        game = CellBlockSession()
+        guard = guard_by_id(game, "gallery_west")
+        crouched_range = guard.vision_range * CROUCH_VISION_FACTOR
+        for distance, standing, crouching in ((crouched_range - 0.1, True, True),
+                                              (crouched_range + 0.1, True, False),
+                                              (guard.vision_range + 0.1, False, False)):
+            pos = (guard.x + distance, guard.z)
+            game.crouching[NAV] = False
+            self.assertEqual(game.guard_sees(guard, pos, NAV), standing)
+            game.crouching[NAV] = True
+            self.assertEqual(game.guard_sees(guard, pos, NAV), crouching)
+        game.bulky[NAV] = "boat_timber"
+        self.assertTrue(game.guard_sees(guard, (guard.x + crouched_range + 0.1, guard.z), NAV))
+
+    def test_patrol_preview_follows_the_active_target(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        guard = guard_by_id(game, "gallery_west")
+        for _ in range(40):
+            game.tick({NAV: {"held": ["focus"]}})
+        preview = game.view(NAV)["guards"]["gallery_west"]["patrol_preview"]
+        self.assertFalse(preview["chasing"])
+        self.assertEqual(preview["next"], guard.waypoints[guard.wp_index])
+        guard.state = "investigating"
+        guard.target = (12.5, 12.5)
+        preview = game.view(NAV)["guards"]["gallery_west"]["patrol_preview"]
+        self.assertTrue(preview["chasing"])
+        self.assertEqual(preview["next"], (12.5, 12.5))
+
+    def test_voice_risk_warning_matches_what_guards_hear(self):
+        game = CellBlockSession()
+        guard = guard_by_id(game, "gallery_west")
+        outcomes = set()
+        for x in range(1, 18):
+            for z in (3.5, 7.5, 10.5, 15.5):
+                guard.reset()
+                game.players[NAV].x, game.players[NAV].z = x + 0.5, z
+                others = [g for g in game.guards if g is not guard]
+                game.guards = [guard]
+                risk = game.voice_guard_risk(NAV)
+                game.emit_noise(game.players[NAV].pos, 7.2, "voice")
+                self.assertEqual(guard.state == "investigating", risk, (x, z))
+                game.guards = [guard, *others]
+                outcomes.add(risk)
+        self.assertEqual(outcomes, {True, False})
+
+    # --- Level 1 ---
+
+    def test_gallery_sweep_captures_until_reunion_but_cells_are_safe(self):
+        game = CellBlockSession()
+        place(game, NAV, 3.5, 5.5)
+        game.open_doors.add("n")
+        self.assertEqual(game.sector_access(NAV), "allowed")
+        place(game, NAV, 10.5, 8.5)
+        self.assertEqual(game.sector_access(NAV), "restricted")
+        game.tick({})
+        guard = guard_by_id(game, "gallery_west")
+        states = set()
+        for _ in range(2 * HZ):
+            game.tick({})
+            states.add(guard.state)
+            if game.captures:
+                break
+        self.assertIn("curious", states)
+        self.assertEqual(game.captures, 1)
+        self.assertEqual(game.players[NAV].pos, game.spawns[NAV])
+        self.assertIn("n", game.open_doors)  # Act 1 is never repeated.
+
+        game.reunited = True
+        place(game, NAV, 10.5, 8.5)
+        self.assertEqual(game.sector_access(NAV), "allowed")
+
+    def test_cell_lock_slip_is_loud_and_tapping_e_never_slips(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        place(game, SMUG, 33.5, 5.5)
+        # The opening tap keeps E held for a few frames, as a real key press does.
+        game.tick({SMUG: {"press": ["use"], "held": ["use"]}})
+        for _ in range(5):
+            game.tick({SMUG: {"held": ["use"]}})
+        game.tick({})
+        self.assertEqual(game.view(SMUG)["minigame"]["pins"], 2)
+        self.assertFalse(game.noises)
+
+        guard = guard_by_id(game, "gallery_east")
+        self.assertEqual(guard.state, "patrol")
+        guard.reset()
+        game.tick({SMUG: {"press": ["Triangle"]}})
+        self.assertTrue(any(noise["kind"] == "lockpick_slip" for noise in game.noises))
+        self.assertEqual(guard.state, "investigating")
+
+    def test_full_level_one_walkthrough(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        n, s = game.players[NAV], game.players[SMUG]
+        objectives = {role: [] for role in ROLES}
+
+        def check_objectives():
+            for role in ROLES:
+                text = game.view(role)["hud"]["objective"]
+                if text not in objectives[role]:
+                    objectives[role].append(text)
+
+        # Act 1: the Navigator just opens the door, the Smuggler picks 2 pins without a key.
+        check_objectives()
+        place(game, NAV, 3.5, 5.5)
+        place(game, SMUG, 33.5, 5.5)
+        game.tick({role: {"press": ["use"]} for role in ROLES})
+        self.assertIn("n", game.open_doors)
+        self.assertNotIn("s", game.open_doors)
+        mg = game.minigames[SMUG]
+        self.assertEqual((mg["kind"], mg["door_id"], mg["door_mark"], len(mg["targets"])),
+                         ("lockpick", "smuggler_cell", "s", 2))
+        pick_current_lock(game, SMUG)
+        self.assertIn("s", game.open_doors)
+        self.assertIsNone(game.minigames[SMUG])
+        game.capture("test")
+        self.assertTrue({"n", "s"} <= game.open_doors)
+        ignore_players(game)
+
+        # Act 2A: the panel is dead until the copper wire crosses the bars.
+        place(game, SMUG, 23.5, 10.5)
+        game.tick({SMUG: {"press": ["use"]}})
+        self.assertIn("severed", s.feedback)
+        self.assertFalse(game.view(SMUG)["hud"]["panel_repaired"])
+        check_objectives()
+        place(game, NAV, 6.5, 11.9)
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.inventory[NAV], ["copper_wire"])
+        self.assertTrue(game.has_visible_contraband(NAV))
+        check_objectives()
+        place(game, NAV, 17.5, 10.5)
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.pass_throughs["gallery_bars"]["item"], "copper_wire")
+        check_objectives()
+        place(game, SMUG, 19.5, 10.5)
+        game.tick({SMUG: {"press": ["use"]}})
+        self.assertEqual(game.inventory[SMUG], ["copper_wire"])
+        self.assertFalse(game.has_visible_contraband(SMUG))
+        check_objectives()
+        place(game, SMUG, 23.5, 10.5)
+        game.tick({SMUG: {"press": ["use"]}})
+        self.assertTrue(game.view(SMUG)["hud"]["panel_repaired"])
+        self.assertEqual(game.items["copper_wire"]["state"], "used")
+        self.assertEqual(game.inventory[SMUG], [])
+
+        # Act 2B: only the Navigator can read the sequence, and only while the tattoo is open.
+        sequence = game.clue_sequence
+        self.assertEqual(sorted(sequence), sorted(SYMBOLS))
+        self.assertEqual(game.view(NAV)["hud"]["clue_sequence"], [])
+        self.assertEqual(game.view(NAV)["hud"]["clue"], "")
+        game.tick({NAV: {"press": ["map"]}})
+        self.assertEqual(game.view(NAV)["hud"]["clue_sequence"], sequence)
+        self.assertEqual(game.view(NAV)["hud"]["clue"], " → ".join(sequence))
+        self.assertEqual(game.view(SMUG)["hud"]["clue_sequence"], [])
+        self.assertNotIn("clue", game.view(SMUG)["hud"])
+
+        game.tick({NAV: {"press": ["signal", sequence[0]]}})
+        self.assertEqual(s.received, "")  # Too far away at the panel.
+        check_objectives()
+        place(game, SMUG, 19.5, 10.5)
+        for symbol in sequence:
+            game.tick({NAV: {"press": ["signal", symbol]}})
+            self.assertEqual(s.received, symbol)
+        check_objectives()
+
+        # A wrong symbol resets the sequence and buzzes loud enough to bring the East Officer.
+        place(game, SMUG, 23.5, 10.5)
+        guard = guard_by_id(game, "gallery_east")
+        guard.reset()
+        guard.x, guard.z = 26.5, 10.5
+        game.tick({SMUG: {"press": ["use", sequence[0]]}})
+        self.assertEqual(game.view(SMUG)["hud"]["panel_progress"], 1)
+        self.assertEqual(game.view(SMUG)["hud"]["panel_entered"], sequence[:1])
+        self.assertEqual(game.view(SMUG)["hud"]["panel"], "active")
+        game.tick({SMUG: {"press": [sequence[2]]}})
+        hud = game.view(SMUG)["hud"]
+        self.assertEqual((hud["panel"], hud["panel_progress"], hud["panel_entered"], hud["panel_length"]),
+                         ("error", 0, [], 3))
+        self.assertTrue(any(noise["kind"] == "panel_error" for noise in game.noises))
+        self.assertEqual(guard.state, "investigating")
+        self.assertNotIn("A", game.open_doors)
+
+        for symbol in sequence:
+            game.tick({SMUG: {"press": [symbol]}})
+        self.assertEqual(game.view(SMUG)["hud"]["panel"], "accepted")
+        self.assertEqual(game.view(SMUG)["hud"]["panel_progress"], 3)
+        self.assertTrue({"A", "B"} <= game.open_doors)
+        check_objectives()
+
+        # Act 3: nobody opens the courtyard alone.
+        place(game, NAV, 16.5, 15.5)
+        place(game, SMUG, 18.5, 15.5)
+        check_objectives()
+        for _ in range(2 * HZ):
+            game.tick({SMUG: {"held": ["use"]}})
+        self.assertNotIn("Y", game.open_doors)
+        for _ in range(72):
+            game.tick({role: {"held": ["use"]} for role in ROLES})
+        self.assertTrue(game.reunited)
+        self.assertIn("Y", game.open_doors)
+        check_objectives()
+        for role in ROLES:
+            self.assertEqual(objectives[role][0][:5], "Act 1")
+            self.assertTrue(objectives[role][-1].startswith("Plan your escape"))
+            self.assertGreaterEqual(len(objectives[role]), 6)
+        place(game, NAV, 10.5, 8.5)
+        self.assertEqual(game.sector_access(NAV), "allowed")  # The sweep is over.
+
+    # --- NPC dialogue & feedback ---
+
+    def test_dialogue_script_covers_every_npc(self):
+        game = CellBlockSession()
+        self.assertEqual(set(DIALOGUE), set(game.npc_by_id))
+        self.assertEqual(len(game.view(NAV)["npcs"]), 18)
+        for script in DIALOGUE.values():
+            self.assertIn("escape", script)
+            for line in script.values():
+                self.assertTrue(line.text and line.bubble)
+                self.assertTrue(line.hint or not line.clue)
+
+    def test_cell_block_inmates_talk_through_the_bars_and_react_to_progress(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        game.open_doors.update("ns")
+        for npc_id, x, role in (("left_inner", 9.5, NAV), ("left_outer", 15.5, NAV),
+                                ("right_inner", 21.5, SMUG), ("right_outer", 27.5, SMUG)):
+            place(game, role, x, 7.5)
+            self.assertTrue(npc_view(game, role, npc_id)["can_talk"])
+            name = game.npc_by_id[npc_id].name
+            self.assertEqual(game.view(role)["hud"]["prompt"], f"E   Talk to {name}")
+            game.tick({role: {"press": ["use"]}})
+            dialogue = game.view(role)["hud"]["dialogue"]
+            self.assertEqual(set(dialogue), {"npc_id", "speaker", "archetype", "text", "hint", "ttl"})
+            self.assertEqual((dialogue["npc_id"], dialogue["speaker"]), (npc_id, name))
+            npc = npc_view(game, role, npc_id)
+            self.assertTrue(npc["speech"])
+            self.assertGreater(npc["speech_ttl"], 5.0)
+        self.assertEqual(len(game.view(NAV)["npcs"]), 18)
+
+        # The same inmate moves the story along with every act.
+        place(game, NAV, 9.5, 7.5)
+        lines = []
+        for advance in (lambda: None,
+                        lambda: setattr(game, "panel_repaired", True),
+                        lambda: setattr(game, "panel", "accepted"),
+                        lambda: setattr(game, "reunited", True)):
+            advance()
+            game.tick({NAV: {"press": ["use"]}})
+            lines.append(game.view(NAV)["hud"]["dialogue"]["text"])
+        self.assertIn("Copper Wire", lines[0])
+        self.assertEqual(len(set(lines)), 4)
+
+    def test_key_clue_is_announced_once(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        game.open_doors.add("n")
+        place(game, NAV, 9.5, 7.5)
+        for _ in range(2):
+            game.tick({NAV: {"press": ["use"]}})
+            for _ in range(2 * HZ):
+                game.tick({})
+        clues = [event for event in game.view(NAV)["events"] if "Copper Wire" in event["text"]]
+        self.assertEqual([event["level"] for event in clues], ["info"])
+
+    def test_neighbour_whispers_lock_tips_through_the_cell_wall(self):
+        game = CellBlockSession()
+        game.tick({})
+        self.assertIn("Two pins", npc_view(game, SMUG, "right_outer")["speech"])
+        place(game, SMUG, 31.5, 5.0)
+        game.tick({SMUG: {"press": ["use"]}})
+        self.assertIn("lock", game.view(SMUG)["hud"]["dialogue"]["text"])
+
+    def test_dialogue_closes_by_distance_drop_key_and_time(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        game.open_doors.add("n")
+
+        def talk():
+            place(game, NAV, 9.5, 7.5)
+            game.tick({NAV: {"press": ["use"]}})
+            self.assertTrue(game.view(NAV)["hud"]["dialogue"])
+
+        talk()
+        self.assertEqual(game.view(SMUG)["hud"]["dialogue"], {})
+        place(game, NAV, 9.5, 9.6)
+        game.tick({})
+        self.assertEqual(game.view(NAV)["hud"]["dialogue"], {})
+
+        game.give_item(NAV, game.items["copper_wire"])
+        talk()
+        game.tick({NAV: {"press": ["drop"]}})
+        self.assertEqual(game.view(NAV)["hud"]["dialogue"], {})
+        self.assertEqual(game.inventory[NAV], ["copper_wire"])  # Closing it drops nothing.
+
+        talk()
+        for _ in range(8 * HZ):
+            game.tick({})
+        self.assertEqual(game.view(NAV)["hud"]["dialogue"], {})
+        self.assertEqual(npc_view(game, NAV, "left_inner")["speech"], "")
+
+    def test_ambient_bubble_has_a_long_cooldown(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        game.open_doors.add("n")
+        inmate = game.npc_by_id["left_outer"]
+
+        def bubble_after_approach():
+            place(game, NAV, 15.5, 12.5)
+            game.tick({})
+            place(game, NAV, 15.5, 8.0)
+            game.tick({})
+            return inmate.speech_ticks > 0
+
+        self.assertTrue(bubble_after_approach())
+        self.assertEqual(game.view(NAV)["hud"]["dialogue"], {})
+        for _ in range(6 * HZ):
+            game.tick({})
+        self.assertFalse(bubble_after_approach())
+        for _ in range(15 * HZ):
+            game.tick({})
+        self.assertTrue(bubble_after_approach())
+
+    def test_brawler_without_favors_talks_instead_of_fighting(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        game.reunited = True
+        bruno = game.npc_by_id["brawler_bruno"]
+        place(game, NAV, bruno.x - 0.5, bruno.z)
+        self.assertEqual(game.view(NAV)["hud"]["prompt"], "E   Talk to Bruno")
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.view(NAV)["hud"]["dialogue"]["npc_id"], "brawler_bruno")
+        self.assertEqual(game.brawl_active_ticks, 0)
+
+    def test_chef_can_be_reached_beside_the_serving_counter(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        game.reunited = True
+        place(game, NAV, 18.5, 35.5)
+        self.assertIn("Serving Counter", game.view(NAV)["hud"]["prompt"])
+        place(game, NAV, 20.4, 35.5)
+        self.assertEqual(game.view(NAV)["hud"]["prompt"], "E   Talk to Chef Sal")
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertIn("Metal Spoon", game.view(NAV)["hud"]["dialogue"]["text"])
+
+    def test_feedback_expires_after_a_few_seconds(self):
+        game = CellBlockSession()
+        game.players[NAV].feedback = "Hello"
+        for _ in range(4 * HZ):
+            game.tick({})
+        self.assertEqual(game.view(NAV)["hud"]["feedback"], "Hello")
+        for _ in range(HZ):
+            game.tick({})
+        self.assertEqual(game.view(NAV)["hud"]["feedback"], "")

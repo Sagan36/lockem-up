@@ -17,6 +17,7 @@ const PHASE_LABELS := {"free_time": "FREE TIME", "meal_time": "MEAL TIME", "lock
 const HEAT_COLORS := [
 	Color("6ef5b8"), Color("ffe082"), Color("ffae52"), Color("ff6b52"), Color("ff3b3b"),
 ]
+const CELLMATES := ["left_inner", "left_outer", "right_inner", "right_outer"]
 
 var item_textures := {}
 var state := {}
@@ -52,6 +53,7 @@ var alert_banner_label: Label
 var partner_title: Label
 var partner_sector_label: Label
 var partner_voice_label: Label
+var partner_sight_label: Label
 var partner_inv_canvas: Control
 var event_box: VBoxContainer
 var event_labels: Array[Label] = []
@@ -62,6 +64,14 @@ var voice_canvas: Control
 var voice_risk_label: Label
 
 # Bottom-Center widgets
+var reunion_card: PanelContainer
+var reunion_label: Label
+var reunion_bar_canvas: Control
+var dialogue_card: PanelContainer
+var dialogue_speaker_label: Label
+var dialogue_badge_label: Label
+var dialogue_text_label: Label
+var dialogue_hint_label: Label
 var action_pill: PanelContainer
 var action_label: Label
 var hotbar_canvas: Control
@@ -103,6 +113,8 @@ func _process(delta: float) -> void:
 		voice_canvas.queue_redraw()
 	if phase_bar_canvas:
 		phase_bar_canvas.queue_redraw()
+	if reunion_card and reunion_card.visible and reunion_bar_canvas:
+		reunion_bar_canvas.queue_redraw()
 
 
 func _make_card(border_col := CARD_BORDER, pad := 10, radius := 8) -> PanelContainer:
@@ -289,6 +301,12 @@ func _build_top_right() -> void:
 	partner_voice_label.modulate = Color("7ef0d6")
 	pvbox.add_child(partner_voice_label)
 
+	partner_sight_label = Label.new()
+	partner_sight_label.text = "OUT OF SIGHT · MOVE TO BARS"
+	partner_sight_label.add_theme_font_size_override("font_size", 10)
+	partner_sight_label.modulate = Color("ffbe6b")
+	pvbox.add_child(partner_sight_label)
+
 	partner_inv_canvas = _PaintBox.new()
 	partner_inv_canvas.paint_cb = _draw_partner_inventory
 	partner_inv_canvas.custom_minimum_size = Vector2(298.0, 44.0)
@@ -357,10 +375,95 @@ func _build_bottom_center() -> void:
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	holder.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	holder.alignment = BoxContainer.ALIGNMENT_END
 	holder.offset_top = -152
 	holder.offset_bottom = -12
 	holder.add_theme_constant_override("separation", 7)
 	add_child(holder)
+
+	# Synchronized Courtyard Gate Progress Card
+	var reunion_center := CenterContainer.new()
+	reunion_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(reunion_center)
+
+	reunion_card = _make_card(Color("64f1d2"), 8, 8)
+	reunion_card.custom_minimum_size = Vector2(360.0, 0.0)
+	var rvbox := VBoxContainer.new()
+	rvbox.add_theme_constant_override("separation", 5)
+	reunion_card.add_child(rvbox)
+
+	reunion_label = Label.new()
+	reunion_label.text = "Hold E together with partner"
+	reunion_label.add_theme_font_size_override("font_size", 13)
+	reunion_label.modulate = Color("8ef5de")
+	reunion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rvbox.add_child(reunion_label)
+
+	reunion_bar_canvas = _PaintBox.new()
+	reunion_bar_canvas.paint_cb = _draw_reunion_bar
+	reunion_bar_canvas.custom_minimum_size = Vector2(340.0, 10.0)
+	rvbox.add_child(reunion_bar_canvas)
+
+	reunion_card.hide()
+	reunion_center.add_child(reunion_card)
+
+	# NPC Dialogue Card (sleek, compact, autowrapped directly above action_pill)
+	var dialogue_center := CenterContainer.new()
+	dialogue_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(dialogue_center)
+
+	dialogue_card = _make_card(Color("5fa89a"), 11, 8)
+	dialogue_card.custom_minimum_size = Vector2(560.0, 0.0)
+	var dvbox := VBoxContainer.new()
+	dvbox.add_theme_constant_override("separation", 5)
+	dialogue_card.add_child(dvbox)
+
+	var dheader := HBoxContainer.new()
+	dheader.add_theme_constant_override("separation", 8)
+	dvbox.add_child(dheader)
+
+	dialogue_speaker_label = Label.new()
+	dialogue_speaker_label.text = "INMATE 102"
+	dialogue_speaker_label.add_theme_font_size_override("font_size", 13)
+	dialogue_speaker_label.modulate = Color("f5efe0")
+	dheader.add_child(dialogue_speaker_label)
+
+	var badge_pill := _make_pill(Color("1c3540"), Color("64b8a6"))
+	dialogue_badge_label = Label.new()
+	dialogue_badge_label.text = "CELLMATE"
+	dialogue_badge_label.add_theme_font_size_override("font_size", 10)
+	dialogue_badge_label.modulate = Color("8ef5de")
+	badge_pill.add_child(dialogue_badge_label)
+	dheader.add_child(badge_pill)
+
+	var dspacer := Control.new()
+	dspacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dspacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dheader.add_child(dspacer)
+
+	var dclose := Label.new()
+	dclose.text = "[G] Close"
+	dclose.add_theme_font_size_override("font_size", 10)
+	dclose.modulate = Color("8aa6b5")
+	dheader.add_child(dclose)
+
+	dialogue_text_label = Label.new()
+	dialogue_text_label.add_theme_font_size_override("font_size", 13)
+	dialogue_text_label.modulate = Color("f2ebd9")
+	dialogue_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dialogue_text_label.custom_minimum_size = Vector2(534.0, 0.0)
+	dvbox.add_child(dialogue_text_label)
+
+	dialogue_hint_label = Label.new()
+	dialogue_hint_label.add_theme_font_size_override("font_size", 11)
+	dialogue_hint_label.modulate = Color("ffe082")
+	dialogue_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dialogue_hint_label.custom_minimum_size = Vector2(534.0, 0.0)
+	dialogue_hint_label.hide()
+	dvbox.add_child(dialogue_hint_label)
+
+	dialogue_card.hide()
+	dialogue_center.add_child(dialogue_card)
 
 	var prompt_center := CenterContainer.new()
 	prompt_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -371,6 +474,7 @@ func _build_bottom_center() -> void:
 	action_label.add_theme_font_size_override("font_size", 14)
 	action_label.modulate = Color("fff5d6")
 	action_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	action_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	action_pill.add_child(action_label)
 	prompt_center.add_child(action_pill)
 
@@ -410,7 +514,7 @@ func _build_bottom_right() -> void:
 	keybinds_label = Label.new()
 	keybinds_label.add_theme_font_size_override("font_size", 11)
 	keybinds_label.modulate = Color("9ab2bd")
-	keybinds_label.text = "[WASD] Move   [E] Use/Dig   [G] Drop/Pass\n[V] Talk (Prox)   [Q] Crouch   [T] Rug Cover\n[C] Signals   [Wheel] Zoom   [Esc] Pause"
+	keybinds_label.text = "[WASD] Move  [E] Use/Talk/Dig  [G] Drop/Close\n[V] Talk (Prox)   [Q] Crouch   [T] Rug Cover\n[C] Signals   [Wheel] Zoom   [Esc] Pause"
 	kvbox.add_child(keybinds_label)
 
 
@@ -509,6 +613,18 @@ func apply_state(
 		partner_voice_label.text = "OUT OF VOICE RANGE · %.1fm (move closer)" % p_dist
 		partner_voice_label.modulate = Color("7b8e99")
 
+	var partner_in_sight := bool(state.get("partner_in_sight", state.has("partner")))
+	var reunited := bool(state.get("reunited", false))
+	if partner_in_sight:
+		partner_sight_label.text = "PARTNER IN SIGHT · SIGNALS CLEAR"
+		partner_sight_label.modulate = Color("6ef5b8")
+	elif not reunited:
+		partner_sight_label.text = "OUT OF SIGHT · MOVE TO BARS"
+		partner_sight_label.modulate = Color("ffbe6b")
+	else:
+		partner_sight_label.text = "OUT OF SIGHT"
+		partner_sight_label.modulate = Color("7b8e99")
+
 	# Live Prison Event Feed
 	var events: Array = state.get("events", [])
 	for i in event_labels.size():
@@ -553,15 +669,56 @@ func apply_state(
 		voice_risk_label.text = "Clear · no guard close enough to hear you"
 		voice_risk_label.modulate = Color("7ef0d6")
 
-	# Context Action Banner
+	# Synchronized Courtyard Gate Progress Card
+	var mg_state: Dictionary = state.get("minigame", {})
+	var in_minigame := not mg_state.is_empty()
+	var reunion_ready := bool(hud.get("reunion_ready", false))
+	var reunion_hold := clampf(float(hud.get("reunion_hold", 0.0)), 0.0, 1.0)
+	if not reunited and not in_minigame and (reunion_ready or reunion_hold > 0.0):
+		var pct := int(round(reunion_hold * 100.0))
+		if reunion_hold > 0.0:
+			reunion_label.text = "UNBOLTING COURTYARD GATE  %d%%" % pct
+			reunion_label.modulate = Color("6ef5b8") if pct >= 70 else Color("ffe082")
+		else:
+			reunion_label.text = "Hold E together with partner"
+			reunion_label.modulate = Color("8ef5de")
+		reunion_bar_canvas.queue_redraw()
+		reunion_card.show()
+	else:
+		reunion_card.hide()
+
+	# NPC Dialogue Card
+	var dialogue: Dictionary = hud.get("dialogue", {})
+	if not dialogue.is_empty() and not in_minigame:
+		var speaker := str(dialogue.get("speaker", "INMATE")).to_upper()
+		var arch := str(dialogue.get("archetype", "inmate"))
+		var npc_id := str(dialogue.get("npc_id", ""))
+		var badge := "CELLMATE" if (arch == "inmate" and npc_id in CELLMATES) else arch.to_upper()
+		dialogue_speaker_label.text = speaker
+		dialogue_badge_label.text = badge
+		dialogue_text_label.text = str(dialogue.get("text", ""))
+		var hint_str := str(dialogue.get("hint", ""))
+		if not hint_str.is_empty():
+			dialogue_hint_label.text = "Tip: " + hint_str
+			dialogue_hint_label.show()
+		else:
+			dialogue_hint_label.hide()
+		dialogue_card.show()
+	else:
+		dialogue_card.hide()
+
+	# Context Action Banner (clamped/autowrapped so long lines never stretch the HUD)
 	if prompt_text.is_empty():
 		action_pill.hide()
 	else:
+		var font := ThemeDB.fallback_font
+		var raw_w := font.get_string_size(prompt_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		action_label.custom_minimum_size.x = minf(ceilf(raw_w) + 6.0, 560.0)
 		action_label.text = prompt_text
 		action_pill.show()
 
 	# Role-specific keybinds
-	var kb := "[WASD] Move   [E] Use/Dig   [G] Drop/Pass\n[V] Talk (Prox)   [Q] Crouch   [T] Rug Cover\n[C] Signals   [Wheel] Zoom   [Esc] Pause"
+	var kb := "[WASD] Move  [E] Use/Talk/Dig  [G] Drop/Close\n[V] Talk (Prox)   [Q] Crouch   [T] Rug Cover\n[C] Signals   [Wheel] Zoom   [Esc] Pause"
 	if is_nav:
 		kb += "\n[M] Tattoo Clue   [F] Patrol Read"
 	keybinds_label.text = kb
@@ -583,6 +740,17 @@ func update_voice_live(talking: bool, level: float, status_str: String, receivin
 
 
 # --- Custom Drawn Tactical Widgets ---
+
+func _draw_reunion_bar(c: Control) -> void:
+	var hud: Dictionary = state.get("hud", {})
+	var hold := clampf(float(hud.get("reunion_hold", 0.0)), 0.0, 1.0)
+	var bg := Rect2(0.0, 1.0, c.size.x, 8.0)
+	c.draw_rect(bg, Color("141e26"))
+	var col := Color("6ef5b8") if hold >= 0.7 else Color("ffe082")
+	if hold > 0.0:
+		c.draw_rect(Rect2(0.0, 1.0, c.size.x * hold, 8.0), col)
+	c.draw_rect(bg, Color("3c5e6e"), false, 1.2)
+
 
 func _draw_routes_tracker(c: Control) -> void:
 	var font := ThemeDB.fallback_font
