@@ -77,14 +77,23 @@ class CellBlockTests(unittest.TestCase):
             place(game, NAV, *game.activities[station]["position"])
             game.tick({NAV: {"press": ["use"]}})
 
-        visit("tool_rack")
-        self.assertFalse(game.active_dig_tool(NAV))
         visit("mining")
-        for _ in range(3):
-            mg = game.minigame_view(NAV)
-            game.tick({NAV: {"press": [SYMBOLS[mg["choices"].index(mg["task"])]]}})
+        self.assertIsNone(game.minigames[NAV])
+        visit("tool_rack")
+        key = game.active_dig_tool(NAV)
+        self.assertTrue(game.items[key]["loan"])
+        self.assertFalse(game.has_frisk_contraband(NAV))
+        visit("mining")
+        game.tick({NAV: {"press": list(SYMBOLS)}})
+        self.assertEqual(game.minigames[NAV]["step"], 0)
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.minigames[NAV]["misses"], 1)
+        self.finish_work(game)
+        self.assertEqual(game.items[key]["durability"], 80)
         self.assertEqual(game.money[NAV], 18)
         visit("shop")
+        self.assertTrue(game.items[key]["contraband"])
+        self.assertGreater(game.personal_heat[NAV], 0)
         self.assertEqual(len(game.minigame_view(NAV)["stock"]), 4)
         game.tick({NAV: {"press": ["NOW"]}})
         self.assertEqual(game.money[NAV], 18)
@@ -99,6 +108,49 @@ class CellBlockTests(unittest.TestCase):
         place(game, NAV, *game.tunnel["entry"])
         game.tick({NAV: {"held": ["use"]}})
         self.assertGreater(game.tunnel_stage_progress, 0)
+
+    def test_tool_checked_during_work_and_reclaimed_by_escort(self):
+        game = CellBlockSession()
+        game.reunited = True
+        game.open_doors.update("nsABY")
+        ignore_players(game)
+        place(game, NAV, *game.activities["tool_rack"]["position"])
+        game.tick({NAV: {"press": ["use"]}})
+        key = game.active_dig_tool(NAV)
+        place(game, NAV, *game.activities["mining"]["position"])
+        game.tick({NAV: {"press": ["use"]}})
+        game.items[key]["durability"] = 4
+        game.tick({})
+        self.assertIsNone(game.minigames[NAV])
+        self.assertEqual(game.money[NAV], 0)
+        game.items[key]["durability"] = 85
+        game.tick({NAV: {"press": ["use"]}})
+        self.finish_work(game)
+        self.assertTrue(game.items[key]["delivered"])
+        game.ticks = MEAL_START * HZ - 1
+        game.tick({})
+        self.assertFalse(game.active_dig_tool(NAV))
+        self.assertEqual(game.personal_heat[NAV], 0)
+
+    def test_mining_failure_and_automatic_loan_recovery(self):
+        game = CellBlockSession()
+        game.reunited = True
+        ignore_players(game)
+        place(game, NAV, *game.activities["tool_rack"]["position"])
+        game.tick({NAV: {"press": ["use"]}})
+        place(game, NAV, *game.activities["mining"]["position"])
+        game.tick({NAV: {"press": ["use"]}})
+        for _ in range(3):
+            game.tick({NAV: {"press": ["use", "use"]}})
+            for _ in range(20):
+                game.tick({})
+        self.assertIsNone(game.minigames[NAV])
+        self.assertEqual(game.money[NAV], 0)
+        self.assertLess(game.energy[NAV], 100)
+        place(game, NAV, *game.activities["shop"]["position"])
+        game.tick({})
+        self.assertFalse(game.active_dig_tool(NAV))
+        self.assertEqual(game.personal_heat[NAV], 0)
 
     def test_escort_closure_and_sleep_vote(self):
         game = CellBlockSession()
@@ -132,19 +184,52 @@ class CellBlockTests(unittest.TestCase):
         self.assertFalse(game.closed("n") or game.closed("s"))
         self.assertEqual(game.prison_clock(), "08:00")
 
+    def finish_work(self, game):
+        for _ in range(12 * HZ):
+            mg = game.minigame_view(NAV)
+            if not mg:
+                return
+            frame = {}
+            distance = abs(mg["cursor"] - mg["center"])
+            if mg["mode"] == "strike":
+                if min(distance, 1 - distance) < 0.02 and not mg["cooldown"]:
+                    frame["press"] = ["use"]
+            elif mg["cursor"] < mg["center"] and not mg["cooldown"]:
+                frame["held"] = ["use"]
+            game.tick({NAV: frame})
+        self.fail("Work did not finish in time")
+
+    def test_loan_return_and_missing_tools(self):
+        game = CellBlockSession()
+        game.reunited = True
+        ignore_players(game)
+        for aid in ("mining", "gardening", "harvest"):
+            place(game, NAV, *game.activities[aid]["position"])
+            game.tick({NAV: {"press": ["use"]}})
+            self.assertIsNone(game.minigames[NAV])
+        place(game, NAV, *game.activities["tool_rack"]["position"])
+        game.tick({NAV: {"press": ["use"]}})
+        game.tick({NAV: {"press": ["drop"]}})
+        self.assertTrue(game.active_dig_tool(NAV))
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertFalse(game.inventory[NAV])
+        self.assertEqual(game.personal_heat[NAV], 0)
+        place(game, NAV, *game.activities["workshop"]["position"])
+        game.energy[NAV] = 0
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertIsNone(game.minigames[NAV])
+
     def test_workstations_pay_only_completed_tasks_and_quota(self):
         for job_id, job in CellBlockSession().catalog["jobs"].items():
             game = CellBlockSession()
             game.reunited = True
             ignore_players(game)
             place(game, NAV, *game.activities[job_id]["position"])
+            if "tool" in job:
+                game.inv_sys.spawn_crafted_item(NAV, job["tool"], game.players[NAV].pos)
             for _ in range(job["quota"]):
                 game.tick({NAV: {"press": ["use"]}})
-                for step in range(3):
-                    mg = game.minigame_view(NAV)
-                    self.assertEqual(mg["step"], step)
-                    key = SYMBOLS[mg["choices"].index(mg["task"])]
-                    game.tick({NAV: {"press": [key]}})
+                self.finish_work(game)
                 self.assertIsNone(game.minigames[NAV])
             self.assertEqual(game.vitals_sys.money[NAV], job["quota"] * job["pay_per_task"] + job["bonus"])
             self.assertEqual(game.vitals_sys.money[SMUG], 0)
@@ -1398,8 +1483,16 @@ class CellBlockTests(unittest.TestCase):
         place(game, NAV, *game.activities["library"]["position"])
         game.tick({NAV: {"press": ["use"]}})
         self.assertEqual(game.minigames[NAV]["kind"], "library")
+        sequence = []
         for _ in range(3):
-            target = game.view(NAV)["minigame"]["target"]
+            for _ in range(HZ // 2):
+                game.tick({})
+            sequence.append(game.minigame_view(NAV)["target"])
+            for _ in range(HZ - HZ // 2):
+                game.tick({})
+        self.assertEqual(game.minigame_view(NAV)["target"], 0)
+        for target in sequence:
+            self.assertIn(target, (1, 2, 3))
             game.tick({NAV: {"press": [SYMBOLS[target - 1]]}})
         self.assertIsNone(game.minigames[NAV])
         self.assertEqual(game.stats[NAV]["intellect"], 33)

@@ -22,6 +22,7 @@ if __package__:
         VitalsSystem,
         load_catalog,
     )
+    from .sim import work
     from .sim.catalog import item_spec
     from .sim.inventory import MAX_POCKET_ITEMS
     from .sim.vitals import (
@@ -51,6 +52,7 @@ else:
         VitalsSystem,
         load_catalog,
     )
+    from sim import work
     from sim.catalog import item_spec
     from sim.inventory import MAX_POCKET_ITEMS
     from sim.vitals import (
@@ -598,15 +600,6 @@ class CameraUnit:
         return (self.x, self.z)
 
 
-JOB_STEPS = {
-    "mining": ("Split rock", "Load cart", "Deliver"),
-    "harvest": ("Pick", "Sort", "Crate"),
-    "gardening": ("Fill soil", "Plant", "Water"),
-    "kitchen": ("Wash tray", "Portion", "Serve"),
-    "workshop": ("Align", "Press", "Pack"),
-}
-
-
 class CellBlockSession:
     def __init__(self):
         self._map_data = load_map()
@@ -788,7 +781,6 @@ class CellBlockSession:
         self.schedule = ""
         self.sleeping = set()
         self.escort_paths = {}
-        self.pickaxe_available = {role: False for role in ROLES}
         self.escorts = {}
         self.guards = [Guard(spec) for spec in data.get("guards", ())]
         self.stashes = {}
@@ -1560,7 +1552,9 @@ class CellBlockSession:
                 self.cancel_minigame(role, "Interrupted by guard")
                 continue
             held = inputs.get(role, {}).get("held", ())
-            if mg["kind"] == "lockpick":
+            if mg["kind"] == "job":
+                self._work_tick(role, mg, "use" in held, "use" in inputs.get(role, {}).get("press", ()))
+            elif mg["kind"] == "lockpick":
                 if not self.closed(mg["door_mark"]):
                     self.cancel_minigame(role)
                     continue
@@ -1597,6 +1591,7 @@ class CellBlockSession:
                 if mg["pulse_ticks"] > 0:
                     mg["pulse_ticks"] -= 1
             elif mg["kind"] == "library":
+                mg["preview"] = max(0, mg["preview"] - 1)
                 if mg["pulse_ticks"] > 0:
                     mg["pulse_ticks"] -= 1
             elif mg["kind"] == "power_sabotage":
@@ -1680,27 +1675,83 @@ class CellBlockSession:
             mg["shot_hit"] = abs(mg["aim"] - mg["target_aim"]) <= 0.23 and mg["power"] >= 0.42
             mg["feedback"] = "Smooth shot! Rolling to the pocket..." if mg["shot_hit"] else "Wide shot..."
 
-    def _work_step(self, role, mg, choice):
+    def _work_requirement(self, role, job_id):
+        job = self.catalog["jobs"][job_id]
+        if self.bulky[role]:
+            return "Drop cargo before working"
+        if self.energy[role] < job["energy_cost"]:
+            return "Rest or eat first - need %d energy" % job["energy_cost"]
+        if tool := job.get("tool"):
+            key = self.inv_sys.find_carried_by_kind(role, tool)
+            if not key:
+                return ("Borrow a pickaxe at the rack southwest of the cart" if job_id == "mining"
+                        else "Need a garden trowel - yard or commissary")
+            if self.items[key]["durability"] < 6:
+                return "Repair tool with tape first (H)"
+        return ""
+
+    def _rack(self, role):
+        player = self.players[role]
+        key = self.inv_sys.find_carried_by_kind(role, "flimsy_pickaxe")
+        if key:
+            if self.items[key].get("loan"):
+                self.inv_sys.consume_item(role, key)
+                del self.items[key]
+                player.feedback = "Pickaxe returned"
+            else:
+                player.feedback = "You already have a pickaxe"
+            return
+        item = self.inv_sys.spawn_crafted_item(role, "flimsy_pickaxe", player.pos)
+        if not item:
+            player.feedback = "Inventory full"
+            return
+        item.update(loan=True, delivered=False, contraband=False, name="Loan pickaxe")
+        player.feedback = "Take the pickaxe to the ore cart northeast"
+
+    def _check_loan(self, role):
+        player = self.players[role]
+        if self.sectors.get(self.tile_at(player.pos)) == "quarry":
+            return
+        for key in list(self.inventory[role]):
+            item = self.items[key]
+            if not item.get("loan"):
+                continue
+            if not item["delivered"] or self.schedule in CALLS or self.schedule in ("lockdown", "meal_time"):
+                self.inv_sys.consume_item(role, key)
+                del self.items[key]
+                player.feedback = "Loan collected - complete a load before smuggling a pickaxe" if not item["delivered"] else "Pickaxe collected at roll call"
+                continue
+            item.update(loan=False, contraband=True, name="Stolen pickaxe")
+            self.add_personal_heat(role, 30)
+            self.emit_noise(player.pos, 6.0, "tool_theft")
+            self.push_event(f"{role}: stolen pickaxe (+30 heat)", "warn")
+            player.feedback = "Stolen pickaxe! Dig in the Navigator's cell"
+
+    def _work_tick(self, role, mg, held, tapped):
         job_id = mg["station_id"]
         station = self.near_activity(role)
         if not station or station["id"] != job_id:
             self.cancel_minigame(role, "Stepped away from station")
             return
-        steps = JOB_STEPS[job_id]
-        if mg["choices"][choice] != steps[mg["step"]]:
-            mg["feedback"] = "Check the highlighted task"
+        if reason := self._work_requirement(role, job_id):
+            self.cancel_minigame(role, reason)
             return
-        if mg["step"] < len(steps) - 1:
-            mg["step"] += 1
-            mg["feedback"] = "Next: " + steps[mg["step"]]
-            return
-        ok, message = self.economy_sys.complete_job_task(role, job_id, self.vitals_sys)
-        self.cancel_minigame(role, message)
-        if ok:
-            if job_id == "mining":
-                self.pickaxe_available[role] = True
-                self.players[role].feedback = "Load delivered! Pickaxe rack unlocked to the southwest"
-            self.push_event(f"{role}: {message}", "good")
+        outcome = work.tick(mg, held, tapped, 1 / HZ)
+        if outcome == "miss":
+            self.energy[role] = max(0, self.energy[role] - 2)
+            self.emit_noise(self.players[role].pos, 5.0, "work_miss")
+            if mg["misses"] >= 3:
+                self.cancel_minigame(role, "Shift failed - three mistakes")
+        elif outcome == "complete":
+            ok, message = self.economy_sys.complete_job_task(role, job_id, self.vitals_sys)
+            self.cancel_minigame(role, message)
+            if ok:
+                if tool := self.catalog["jobs"][job_id].get("tool"):
+                    key = self.inv_sys.find_carried_by_kind(role, tool)
+                    if self.items[key].get("loan"):
+                        self.items[key]["delivered"] = True
+                    self.damage_item(role, key, 5)
+                self.push_event(f"{role}: {message}", "good")
 
     def minigame_view(self, role):
         mg = self.minigames[role]
@@ -1710,18 +1761,21 @@ class CellBlockSession:
             stock = self.economy_sys.shop_view(role, "hustler_1")["stock"]
             return {"kind": "shop", "title": "EAST COMMISSARY    /    $" + str(self.money[role]),
                     "stock": [dict(row, name=item_spec(row["item_id"])["name"]) for row in stock],
-                    "feedback": mg["feedback"], "hint": "1 - 4   Buy item       G   Leave"}
+                    "feedback": mg["feedback"], "hint": "Click or 1 - 4   Buy item       G   Leave"}
         if mg["kind"] == "job":
             job_id = mg["station_id"]
             job = self.catalog["jobs"][job_id]
             progress = self.economy_sys.job_progress[role]
             return {
                 "kind": "job", "title": job["name"].upper(), "step": mg["step"],
-                "task": JOB_STEPS[job_id][mg["step"]], "choices": mg["choices"],
+                "station": job_id, "tool": job.get("tool", ""),
+                **{k: mg[k] for k in ("mode", "cursor", "center", "width", "speed", "progress",
+                                       "cooldown", "result", "misses")},
                 "done": progress["done"] if progress["job_id"] == job_id else 0,
                 "quota": job["quota"], "pay": job["pay_per_task"], "bonus": job["bonus"],
                 "cost": job["energy_cost"], "feedback": mg["feedback"],
-                "hint": "1 / 2 / 3   Choose action     G   Leave station",
+                "hint": {"strike": "E or click   Strike", "press": "Hold E or mouse / release to stop",
+                         "balance": "Hold E or mouse to raise / release to lower"}[mg["mode"]] + "      G   Leave",
             }
         if mg["kind"] == "lockpick":
             return {
@@ -1791,11 +1845,13 @@ class CellBlockSession:
                 "title": "LIBRARY · INTELLECT STUDY",
                 "step": mg["step"],
                 "total": mg["total"],
-                "target": mg["sequence"][mg["step"]] if mg["step"] < len(mg["sequence"]) else 1,
+                "target": mg["sequence"][(3 * HZ - mg["preview"]) // HZ]
+                          if mg["preview"] and mg["preview"] % HZ > HZ // 5 else 0,
+                "preview": bool(mg["preview"]),
                 "topics": list(STUDY_TOPICS),
                 "pulse": mg["pulse_ticks"] > 0,
                 "feedback": mg["feedback"],
-                "hint": "Press 1, 2 or 3 matching the highlighted manual (3 chapters -> +8 INT) · Move / G to stop",
+                "hint": "Memorize the three flashes" if mg["preview"] else "Repeat the order with 1 / 2 / 3     G   Leave",
             }
         if mg["kind"] == "power_sabotage":
             target_b = mg["sequence"][mg["step"]] if mg["step"] < len(mg["sequence"]) else 0
@@ -1866,6 +1922,8 @@ class CellBlockSession:
         else:
             in_cell = self.tile_at(player.pos) == "."
             regen = ENERGY_REGEN_CELL if in_cell else ENERGY_REGEN_IDLE
+            if self.minigames[role] is not None:
+                regen = 0
             self.energy[role] = min(MAX_ENERGY, self.energy[role] + regen / HZ)
             if in_cell:
                 self.hp[role] = min(MAX_HP, self.hp[role] + HP_REGEN_CELL / HZ)
@@ -1895,9 +1953,7 @@ class CellBlockSession:
                         role, "hustler_1", stock[slot]["item_id"], self.vitals_sys, self.inv_sys, player.pos)
                 return
             if mg["kind"] == "job":
-                if action in SYMBOLS:
-                    self._work_step(role, mg, SYMBOLS.index(action))
-                return
+                return  # Sample edges and holds together in update_minigames.
             if mg["kind"] == "lockpick" and action == "Triangle":
                 self._attempt_lockpick_pin(role, mg)
                 return
@@ -1933,6 +1989,8 @@ class CellBlockSession:
                         mg["feedback"] = f"Added {choice} · pick 1 more portion (1/2/3)"
                 return
             if mg["kind"] == "library" and action in SYMBOLS:
+                if mg["preview"]:
+                    return
                 choice = SYMBOLS.index(action) + 1
                 expected = mg["sequence"][mg["step"]]
                 if choice == expected:
@@ -1945,10 +2003,11 @@ class CellBlockSession:
                         player.feedback = f"Study complete! +8 INT ({self.stats[role]['intellect']}) · wider lockpick zone!"
                         self.push_event(f"{role} studied in Library (INT {self.stats[role]['intellect']})", "good")
                     else:
-                        nxt = mg["sequence"][mg["step"]]
-                        mg["feedback"] = f"Chapter {mg['step']}/{mg['total']} done · read #{nxt} {STUDY_TOPICS[nxt - 1]}"
+                        mg["feedback"] = f"Recalled {mg['step']} of 3"
                 else:
-                    mg["feedback"] = f"Lost focus · read highlighted chapter #{expected} {STUDY_TOPICS[expected - 1]}"
+                    mg["step"] = 0
+                    mg["preview"] = 3 * HZ
+                    mg["feedback"] = "Lost focus - watch again"
                 return
             if mg["kind"] == "power_sabotage" and action in SYMBOLS:
                 choice = SYMBOLS.index(action) + 1
@@ -2295,24 +2354,17 @@ class CellBlockSession:
                 self.open_minigame(role, "shop", aid, {"feedback": "Earn money at the quarry or greenhouse"})
                 return
             if aid == "tool_rack":
-                if not self.pickaxe_available[role]:
-                    player.feedback = "Deliver a load of stone first"
-                elif self.inv_sys.spawn_crafted_item(role, "flimsy_pickaxe", player.pos):
-                    self.pickaxe_available[role] = False
-                    self.add_personal_heat(role, 30)
-                    self.emit_noise(player.pos, 6.0, "tool_theft")
-                    player.feedback = "Stolen pickaxe! Dig in the Navigator's cell"
-                else:
-                    player.feedback = "Inventory full"
+                self._rack(role)
                 return
-            if aid in JOB_STEPS:
-                if self.bulky[role]:
-                    player.feedback = "Drop cargo before working"
+            if aid in self.catalog["jobs"]:
+                if reason := self._work_requirement(role, aid):
+                    player.feedback = reason
                     return
-                self.open_minigame(role, "job", aid, {
-                    "step": 0, "choices": random.sample(JOB_STEPS[aid], 3),
-                    "feedback": "Complete the three steps in order",
-                })
+                self.open_minigame(role, "job", aid, work.start(aid))
+                return
+            required_energy = {"gym": 12, "boxing": 12, "library": 10}.get(aid, 0)
+            if self.energy[role] < required_energy:
+                player.feedback = f"Rest first - need {required_energy} energy"
                 return
             if aid in ("gym", "boxing"):
                 if self.bulky[role]:
@@ -2345,7 +2397,8 @@ class CellBlockSession:
                     "step": 0,
                     "total": len(seq),
                     "pulse_ticks": 0,
-                    "feedback": f"Study chapter #{seq[0]} {STUDY_TOPICS[seq[0] - 1]} (keys 1-3)",
+                    "preview": 3 * HZ,
+                    "feedback": "Recall all three chapters for +8 INT",
                 })
                 return
 
@@ -2500,6 +2553,11 @@ class CellBlockSession:
             return "Carry the Boat Timber to the south dock"
         if self.tunnel_stage > 0:
             return f"Finish the tunnel in the Navigator's cell ({self.tunnel_stage}/{self.tunnel['stages']})"
+        for key in self.inventory[role]:
+            item = self.items[key]
+            if item.get("loan"):
+                return ("Return the pickaxe or smuggle it out (+30 heat)" if item["delivered"]
+                        else "Take your loan pickaxe to the quarry cart northeast")
         if self.active_dig_tool(role):
             return "Dig a tunnel in the corner of the Navigator's cell"
         return "Plan your escape: quarry and shop east / boat south"
@@ -2543,6 +2601,11 @@ class CellBlockSession:
     def act_drop(self, role, sight):
         player = self.players[role]
         other = SMUG if role == NAV else NAV
+        slot = self.selected_slot[role]
+        if not self.bulky[role] and 0 <= slot < len(self.inventory[role]):
+            if self.items[self.inventory[role][slot]].get("loan"):
+                player.feedback = "Return the loan at the pickaxe rack"
+                return
         # 1. Direct hand-off if partner is right next to us and visible.
         if sight and math.dist(player.pos, self.players[other].pos) <= REACH:
             peek_bulky = bool(self.bulky[role])
@@ -2663,7 +2726,10 @@ class CellBlockSession:
         self.reading.clear()
         for pt in self.pass_throughs.values():
             pt["item"] = ""
-        for item in self.items.values():
+        for key, item in list(self.items.items()):
+            if item.get("loan"):
+                del self.items[key]
+                continue
             if item["state"] not in ("stashed", "used"):
                 item["state"] = "world"
                 item["holder"] = ""
@@ -3077,6 +3143,7 @@ class CellBlockSession:
             if self.schedule in CALLS:
                 held = self._escort_move(role, held)
             self.move(role, held)
+            self._check_loan(role)
             if role in self.reading and self.near_inspection(player.pos) != self.reading[role]:
                 del self.reading[role]
         if self.panel in ("active", "error") and not self.near_panel():
@@ -3198,9 +3265,14 @@ class CellBlockSession:
         act_station = self.near_activity(role)
         if act_station:
             if act_station["id"] == "tool_rack":
-                return "E   Steal pickaxe (+30 heat)" if self.pickaxe_available[role] else "Mine stone to access the rack"
+                key = self.inv_sys.find_carried_by_kind(role, "flimsy_pickaxe")
+                if key:
+                    return "E   Return pickaxe" if self.items[key].get("loan") else "Pickaxe equipped"
+                return "E   Borrow pickaxe"
             job = self.catalog["jobs"].get(act_station["id"])
             if job:
+                if reason := self._work_requirement(role, act_station["id"]):
+                    return reason
                 return f"E   {job['name']}  +${job['pay_per_task']} / task"
             return f"E   Use {act_station['name']}"
         if self.reunited:
@@ -3209,6 +3281,11 @@ class CellBlockSession:
             mark = self.near_access(pos)
             if self.near_inspection(pos) or (self.closed(mark) and self.doors[mark]["access"] == "manual"):
                 return ""
+        for key in self.inventory[role]:
+            item = self.items[key]
+            if item.get("loan"):
+                return ("Leaving with the pickaxe counts as theft (+30 heat)" if item["delivered"]
+                        else "Deliver a load of stone before leaving")
         npc = self.talkable_npc(role)
         return f"E   Talk to {npc.name}" if npc else ""
 

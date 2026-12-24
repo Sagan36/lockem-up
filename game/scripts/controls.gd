@@ -53,6 +53,14 @@ func handle(key: Key, pressed: bool, online_role := "") -> void:
 			return
 
 
+func work_pointer(role: String, pressed: bool) -> void:
+	if not pressed:
+		down.erase("work_pointer")
+	elif not down.has("work_pointer"):
+		down["work_pointer"] = [role, "use"]
+		taps[role].append("use")
+
+
 func frame() -> Dictionary:
 	var result := {NAV: {"held": [], "press": taps[NAV]}, SMUG: {"held": [], "press": taps[SMUG]}}
 	for binding: Array in down.values():

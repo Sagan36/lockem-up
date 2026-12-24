@@ -441,7 +441,7 @@ func _add_sprite(tex: Texture2D, pos: Vector2, target_size: Vector2, z_idx: int,
 	sp.position = pos
 	sp.rotation = rot
 	sp.z_index = z_idx
-	sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if tex is AtlasTexture else CanvasItem.TEXTURE_FILTER_LINEAR
 	if tex and tex.get_width() > 0 and tex.get_height() > 0:
 		sp.scale = Vector2(target_size.x / float(tex.get_width()), target_size.y / float(tex.get_height()))
 	add_child(sp)
@@ -582,7 +582,7 @@ func _build_furniture_run(x: int, z: int, width: int, mark: String) -> void:
 	var w := float(width) * TILE
 	match mark:
 		"O":
-			_add_sprite(assets.props["bed"], pos, Vector2(w * 0.95, TILE * 1.35), 11)
+			_add_sprite(assets.props["bed"], pos, Vector2(w * 0.95, TILE * 1.84), 11)
 		"T":
 			var study_table := x > 0 and str(layout[z])[x - 1] == "b"
 			var table: Texture2D = assets.props["office_desk" if study_table else "canteen_table"]
@@ -594,7 +594,9 @@ func _build_furniture_run(x: int, z: int, width: int, mark: String) -> void:
 		"F":
 			_add_sprite(assets.props["bookshelf"], pos, Vector2(w * 0.96, TILE * 0.88), 11)
 		"U":
-			_add_sprite(assets.props["locker"], pos, Vector2(w * 0.96, TILE * 0.90), 11)
+			for i in width:
+				var at := Vector2(x + i + 0.5, z + 0.27) * TILE
+				_add_sprite(assets.props["locker"], at, Vector2(TILE * 1.27, TILE * 1.55), 11)
 
 
 func _make_door_node(center: Vector2, vertical: bool, access: String, span: float) -> Node2D:
@@ -656,46 +658,43 @@ func _draw_annex(c: Node2D) -> void:
 		var start := Vector2(53.8 * TILE + sign_x * 22, 30 * TILE)
 		c.draw_line(start, start + Vector2.DOWN * TILE * 16, INK, 8)
 		c.draw_line(start, start + Vector2.DOWN * TILE * 16, Color("97846a"), 4)
-	# Faceted stone along the excavated walls.
-	for i in 102:
-		var z := 30.4 + (i % 51) * 0.30
-		var x := 49.25 if i < 51 else 59.72
-		if i < 51 and z > 35.6 and z < 38.2:
-			continue
-		var p := Vector2(x, z) * TILE + Vector2(sin(i * 7.2) * 12, 0)
-		var radius := 14.0 + 7 * cos(i * 2.4)
-		var poly := PackedVector2Array()
-		for j in 6:
-			poly.append(p + Vector2.from_angle(j * PI / 3 + i) * radius)
-		c.draw_colored_polygon(poly, Color("57463c").lightened(0.06 * (i % 3)))
-		c.draw_colored_polygon(PackedVector2Array([poly[0], poly[1], poly[2], p]), Color("a17d55"))
-		poly.append(poly[0])
-		c.draw_polyline(poly, INK, 2, true)
+	# Ore follows the excavated wall, leaving the western passage clear.
+	for i in 16:
+		var y := (30.4 + i) * TILE
+		var size := 68 + 13 * sin(i * 5.3)
+		if i not in [5, 6, 7, 8]:
+			c.draw_texture_rect(assets.props.ore, Rect2(49 * TILE - 16, y - size / 2, size, size), false)
+		c.draw_texture_rect(assets.props.ore, Rect2(60 * TILE - size + 8, y - size / 2, -size, size), false)
+	for i in 340:
+		var pt := Vector2(49.5 + fposmod(i * 0.413, 10.0), 30.25 + fposmod(i * 3.747, 15.5)) * TILE
+		c.draw_circle(pt, 1 + i % 4, Color("2a1e18a0"))
+		c.draw_line(pt, pt + Vector2(2, -2), Color("bd865883"), 2)
 	var ring := Rect2(39 * TILE, 33 * TILE, 7 * TILE, 7 * TILE)
 	c.draw_rect(ring, Color("432e27"))
 	c.draw_rect(ring.grow(-7), Color("805244"))
 	c.draw_rect(ring.grow(-19), Color("dbab7a"), false, 4)
 	c.draw_arc(ring.get_center(), 92, 0, TAU, 64, Color("c69462"), 3, true)
+	for inset in [5.0, 12.0]:
+		var rope := ring.grow(-inset)
+		c.draw_rect(rope, INK, false, 5)
+		c.draw_rect(rope, Color("cc9c79"), false, 2)
 	for x in [39, 46]:
 		for z in [33, 40]:
 			c.draw_circle(Vector2(x, z) * TILE, 12, INK)
 			c.draw_circle(Vector2(x, z) * TILE, 9, Color("a63820") if x == 39 else Color("4a7582"))
 	for x in [51, 57]:
 		for z in [21, 24]:
-			var bed := Rect2(x * TILE, z * TILE, 2 * TILE, 1.4 * TILE)
-			c.draw_rect(bed.grow(4), Color("805536"))
-			c.draw_rect(bed, Color("422b1f"))
-			for j in 6:
-				var p := bed.position + Vector2(16 + j % 3 * 32, 18 + j / 3 * 32)
-				c.draw_circle(p, 12, INK)
-				for k in 5:
-					c.draw_circle(p + Vector2.from_angle(k * 1.257) * 7, 6, Color("688442"))
-				c.draw_circle(p, 6, Color("b4bb57"))
+			c.draw_texture_rect(assets.items.harvest, Rect2(x * TILE, z * TILE - 14, 100, 84), false)
 
 
 func _build_room_decor() -> void:
 	var annex := _DrawLayer.new()
 	annex.draw_cb = _draw_annex
+	annex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	for y in [30.4, 44.6]:
+		_add_sprite(assets.props.support, Vector2(53.8, y) * TILE, Vector2(144, 132), 11)
+	for at in [Vector2(50.7, 34.0), Vector2(57, 42.8), Vector2(29.8, 40.3)]:
+		_add_sprite(assets.props.drums, at * TILE, Vector2(80, 72), 11)
 	annex.z_index = 3
 	add_child(annex)
 	# The cell identifiers and fixtures follow the actual gate locations.
@@ -806,7 +805,7 @@ func _build_ceiling_lights() -> void:
 		{"pos": Vector2(23.0, 65.5), "radius": 6.2, "col": Color(1.0, 0.88, 0.58), "power": 0.36, "emergency": false},
 	]
 	for point in [Vector2(41, 10.6), Vector2(54, 10.6), Vector2(42.5, 20.1), Vector2(54.5, 20.2), Vector2(42.5, 33.2),
-			Vector2(56.5, 34.2), Vector2(51.5, 38.3), Vector2(54.5, 43.1)]:
+			Vector2(57.7, 33.6), Vector2(50.2, 37.2), Vector2(56.6, 43.1)]:
 		_register_cage_lamp(point * TILE)
 		specs.append({"pos": point, "radius": 4.8, "col": Color("ffbf76"), "power": 0.41, "emergency": false})
 	for idx in specs.size():
@@ -1289,7 +1288,8 @@ func update_dynamic(next: Dictionary) -> void:
 			holder.add_child(marker)
 			var sp := Sprite2D.new()
 			sp.texture = assets.items.get(item.get("item_id", iid), assets.items.get(cat, assets.items["discreet"]))
-			sp.scale = Vector2(0.76, 0.76)
+			sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			sp.scale = Vector2.ONE * (37.0 / maxf(sp.texture.get_width(), sp.texture.get_height()))
 			holder.add_child(sp)
 			var ilbl := Label.new()
 			ilbl.text = str(item.get("name", iid))
@@ -1563,46 +1563,12 @@ func _position_speech(bubble: PanelContainer, pos: Vector2, delta: float) -> voi
 
 
 func _draw_workstation(c: Node2D, kind: String) -> void:
-	var bench := Rect2(-38, -20, 76, 35)
-	c.draw_rect(bench.grow(3), INK)
-	c.draw_rect(bench, Color("956a46") if kind == "gardening" else Color("766c5b"))
-	c.draw_rect(bench.grow(-4), Color("473426") if kind == "gardening" else Color("504b40"))
-	match kind:
-		"mining":
-			for x in [-26, 26]:
-				c.draw_circle(Vector2(x, 15), 9, INK)
-				c.draw_circle(Vector2(x, 15), 5, Color("847666"))
-			for j in 9:
-				var pos := Vector2(j * 7 - 28, -19 - abs(sin(j)) * 10)
-				c.draw_circle(pos, 11, INK)
-				c.draw_circle(pos, 9, Color("948270"))
-			c.draw_texture_rect(assets.items["flimsy_pickaxe"], Rect2(-21, -32, 44, 44), false)
-		"tool_rack", "shop":
-			var tools := ["duct_tape", "crowbar", "garden_trowel"] if kind == "shop" else ["flimsy_pickaxe", "flimsy_pickaxe", "flimsy_pickaxe"]
-			for j in 3:
-				c.draw_texture_rect(assets.items[tools[j]], Rect2(-41 + 26 * j, -23, 33, 33), false)
-		"boxing":
-			c.draw_rect(Rect2(-18, -56, 36, 68), INK)
-			c.draw_rect(Rect2(-15, -53, 30, 62), Color("943d28"))
-			c.draw_rect(Rect2(-12, -50, 5, 54), Color("bd6142"))
-			for y in [-46, -3]:
-				c.draw_line(Vector2(-16, y), Vector2(16, y), INK, 5)
-		"gardening", "harvest":
-			for x in [-24, -8, 8, 24]:
-				for y in [-9, 3]:
-					c.draw_circle(Vector2(x, y), 5, Color("2c221b"))
-					c.draw_line(Vector2(x, y), Vector2(x - 4, y - 5), Color("899447"), 4, true)
-					c.draw_line(Vector2(x, y), Vector2(x + 4, y - 7), Color("adc063"), 4, true)
-		"kitchen":
-			for x in [-22, 0, 22]:
-				c.draw_circle(Vector2(x, -3), 10, INK)
-				c.draw_circle(Vector2(x, -4), 9, Color("c6bda8"))
-				c.draw_circle(Vector2(x, -4), 6, Color("958876"))
-		"workshop":
-			c.draw_texture_rect(assets.items["metal_sheet"], Rect2(-35, -20, 34, 34), false)
-			c.draw_texture_rect(assets.items["crowbar"], Rect2(-8, -20, 36, 36), false)
-			for x in [18, 24, 30]:
-				c.draw_line(Vector2(x, 10), Vector2(x + 3, 5), Color("ffb34a"), 3)
+	var art := "harvest" if kind == "gardening" else kind
+	var size: float = {"shop": 108, "boxing": 106, "harvest": 76, "workshop": 104}.get(art, 87)
+	c.draw_set_transform(Vector2(0, 6), 0, Vector2(1, 0.22))
+	c.draw_circle(Vector2.ZERO, size * 0.46, Color("180f0bbb"))
+	c.draw_set_transform(Vector2.ZERO)
+	c.draw_texture_rect(assets.items[art], Rect2(-size / 2, 14 - size, size, size), false)
 
 
 func _update_activity_labels(activities: Array) -> void:
@@ -1613,6 +1579,8 @@ func _update_activity_labels(activities: Array) -> void:
 			if aid in ["gardening", "kitchen", "workshop", "harvest", "mining", "shop", "tool_rack", "boxing"]:
 				var station := _DrawLayer.new()
 				station.position = world_position(act.pos)
+				station.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+				station.position.y -= 42.0
 				station.z_index = 11
 				station.draw_cb = _draw_workstation.bind(aid)
 				add_child(station)

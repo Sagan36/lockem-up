@@ -284,7 +284,14 @@ func _make_wall_tile(part: String, seed_val: int) -> ImageTexture:
 
 
 func _build_props() -> void:
-	props["bed"] = _make_bed()
+	var atlas: Texture2D = preload("res://assets/industrial/shift-props.png")
+	var names := ["ore", "support", "drums", "boxing", "workshop", "kitchen", "crate", "bed", "locker"]
+	for i in names.size():
+		var icon := AtlasTexture.new()
+		icon.atlas = atlas
+		icon.region = Rect2(i % 3 * 418, i / 3 * 418, 418, 418)
+		icon.filter_clip = true
+		props[names[i]] = icon
 	props["cage_lamp"] = _make_cage_lamp()
 	props["toilet_sink"] = _make_toilet_sink()
 	props["rug_red"] = _make_rug_red()
@@ -296,8 +303,6 @@ func _build_props() -> void:
 	props["canteen_counter"] = _make_canteen_counter()
 	props["canteen_table"] = _make_canteen_table()
 	props["bookshelf"] = _make_bookshelf()
-	props["locker"] = _make_locker()
-	props["crate"] = _make_crate()
 	props["water_cooler"] = _make_water_cooler()
 	props["vending"] = _make_vending()
 	props["plant"] = _make_plant()
@@ -323,26 +328,6 @@ func _build_props() -> void:
 	props["tunnel_stage2"] = _make_tunnel_sprite(2)
 	props["tunnel_open"] = _make_tunnel_sprite(3)
 	props["tunnel_exit_closed"] = _make_tunnel_exit_closed()
-
-
-func _make_bed() -> ImageTexture:
-	var img := Image.create_empty(144, 88, false, Image.FORMAT_RGBA8)
-	_fill_rrect(img, 9, 41, 126, 43, 6, Color("17120fc0"))
-	_fill_rrect(img, 16, 44, 112, 33, 4, Color("54483b"), INK, 3.0)
-	_fill_rrect(img, 20, 45, 104, 22, 3, Color("88785f"), INK, 2.0)
-	_fill_rect(img, 50, 46, 73, 16, Color("615845"))
-	for post in [10.0, 128.0]:
-		_fill_rrect(img, post, 8, 8, 74, 3, Color("6e6556"), INK, 3.0)
-	_fill_rrect(img, 9, 11, 126, 36, 4, Color("695b4a"), INK, 3.0)
-	_fill_rrect(img, 15, 13, 114, 28, 4, Color("b0a18a"), INK, 2.0)
-	_fill_rrect(img, 49, 14, 79, 24, 2, Color("84745a"), Color("5d5140"), 1.8)
-	_fill_rrect(img, 19, 17, 25, 16, 4, Color("cec0a3"), Color("786a56"), 1.2)
-	_draw_seg(img, Vector2(53, 17), Vector2(53, 36), 2.0, Color("b2a183"))
-	_draw_seg(img, Vector2(68, 34), Vector2(111, 32), 1.8, Color("655842"))
-	for y in [12.0, 74.0]:
-		_fill_circle(img, 14, y, 1.6, Color("bca381"))
-		_fill_circle(img, 132, y, 1.6, Color("bca381"))
-	return _tex(img)
 
 
 func _make_cage_lamp() -> ImageTexture:
@@ -513,32 +498,6 @@ func _make_bookshelf() -> ImageTexture:
 	for i in 11:
 		var bx := 10.0 + float(i) * 8.5
 		_fill_rrect(img, bx, 10, 7.2, 28, 1, cols[i % cols.size()], INK, 1.2)
-	return _tex(img)
-
-
-func _make_locker() -> ImageTexture:
-	var img := Image.create_empty(112, 48, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	_fill_rrect(img, 4, 4, 104, 40, 3, Color("555950"), INK, 2.8)
-	for i in 3:
-		var lx := 8.0 + float(i) * 33.0
-		_fill_rrect(img, lx, 8, 30, 32, 2, Color("696d60"), INK, 1.8)
-		_fill_rect(img, lx + 6, 13, 18, 3, Color("3c494f"))
-		_fill_rect(img, lx + 6, 19, 18, 3, Color("3c494f"))
-		_fill_rect(img, lx + 22, 33, 4, 5, Color("c2ac88"))
-	return _tex(img)
-
-
-func _make_crate() -> ImageTexture:
-	var img := Image.create_empty(56, 56, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	_fill_rrect(img, 5, 7, 48, 46, 3, Color(0, 0, 0, 0.24))
-	_fill_rrect(img, 4, 4, 48, 48, 3, Color("b58350"), INK, 2.6)
-	_fill_rrect(img, 10, 10, 36, 36, 2, Color("9c6c3e"), INK, 1.8)
-	_draw_seg(img, Vector2(12, 12), Vector2(44, 44), 4.5, Color("c4925e"))
-	_draw_seg(img, Vector2(44, 12), Vector2(12, 44), 4.5, Color("c4925e"))
-	_draw_seg(img, Vector2(12, 12), Vector2(44, 44), 1.5, INK)
-	_draw_seg(img, Vector2(44, 12), Vector2(12, 44), 1.5, INK)
 	return _tex(img)
 
 
@@ -822,51 +781,33 @@ func _make_timber_carry() -> ImageTexture:
 
 
 func _build_items() -> void:
-	items["concealable"] = _make_spoon_icon()
-	items["discreet"] = _make_key_icon()
-	items["bulky"] = _make_plank_icon()
-	items["metal_spoon"] = items["concealable"]
-	items["garden_trowel"] = _make_trowel_icon()
-	items["duct_tape"] = _make_tape_icon()
-	items["copper_wire"] = _make_wire_icon()
-	items["service_key"] = items["discreet"]
-	items["boat_timber"] = items["bulky"]
-	items["note"] = _make_note_icon()
-	items["flimsy_shovel"] = _make_long_tool("shovel")
-	items["flimsy_pickaxe"] = _make_long_tool("pickaxe")
-	items["crowbar"] = _make_long_tool("crowbar")
-	items["inmate_uniform"] = _make_uniform_icon(Color("b47643"))
+	var atlas: Texture2D = preload("res://assets/industrial/shift-tools.png")
+	var names := [
+		"flimsy_pickaxe", "flimsy_shovel", "garden_trowel", "crowbar",
+		"service_key", "copper_wire", "duct_tape", "metal_spoon",
+		"inmate_uniform", "metal_sheet", "boat_timber", "note",
+		"mining", "tool_rack", "shop", "harvest",
+	]
+	var xs := [0, 313, 625, 943, 1254]
+	var ys := [0, 318, 623, 930, 1254]
+	for i in names.size():
+		var icon := AtlasTexture.new()
+		icon.atlas = atlas
+		var col := i % 4
+		var row := i / 4
+		icon.region = Rect2(xs[col], ys[row], xs[col + 1] - xs[col], ys[row + 1] - ys[row])
+		icon.filter_clip = true
+		items[names[i]] = icon
+	for key in ["boxing", "workshop", "kitchen"]:
+		items[key] = props[key]
+	items["concealable"] = items.metal_spoon
+	items["discreet"] = items.service_key
+	items["bulky"] = items.boat_timber
 	items["guard_outfit"] = _make_uniform_icon(Color("64645a"))
 	items["timber_brace"] = _make_supply_icon("brace")
-	items["metal_sheet"] = _make_supply_icon("sheet")
 	items["soil_bag"] = _make_supply_icon("bag")
 	items["blue_ink"] = _make_supply_icon("ink")
 	items["distractor"] = _make_laundry_cart()
-
-
-func _make_long_tool(kind: String) -> ImageTexture:
-	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
-	var shaft_a := Vector2(11, 37)
-	var shaft_b := Vector2(33, 14)
-	var bar := Color("a56a4c") if kind == "crowbar" else Color("b18b5f")
-	_draw_seg(img, shaft_a, shaft_b, 7.0, INK)
-	_draw_seg(img, shaft_a, shaft_b, 4.3, bar)
-	match kind:
-		"shovel":
-			_fill_ellipse(img, 33, 13, 9.5, 6.6, Color("9b9e91"), INK, 2.0)
-			_draw_seg(img, Vector2(29, 15), Vector2(37, 10), 1.4, Color("c2baaa"))
-			_fill_ellipse(img, 10, 39, 5, 3.5, Color("7a6046"), INK, 2.0)
-		"pickaxe":
-			for tip in [Vector2(22, 8), Vector2(41, 24)]:
-				_draw_seg(img, shaft_b, tip, 6.5, INK)
-				_draw_seg(img, shaft_b, tip, 3.8, Color("9a998c"))
-			_fill_circle(img, 32, 14, 3.5, Color("6c6d63"), INK, 1.0)
-		"crowbar":
-			_draw_seg(img, shaft_b, Vector2(38, 12), 7.0, INK)
-			_draw_seg(img, Vector2(38, 12), Vector2(41, 17), 6.5, INK)
-			_draw_seg(img, shaft_b, Vector2(38, 12), 4.3, bar)
-			_draw_seg(img, Vector2(38, 12), Vector2(41, 17), 4.0, bar)
-	return _tex(img)
 
 
 func _make_uniform_icon(cloth: Color) -> ImageTexture:
@@ -903,78 +844,6 @@ func _make_supply_icon(kind: String) -> ImageTexture:
 			_fill_rrect(img, 18, 8, 12, 12, 2, Color("817767"), INK, 2.0)
 			_fill_rect(img, 16, 24, 16, 9, Color("b4a98d"))
 			_fill_circle(img, 24, 28, 2, Color("42576a"))
-	return _tex(img)
-
-
-func _make_wire_icon() -> ImageTexture:
-	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	_fill_ellipse(img, 24, 24, 13, 11, Color.TRANSPARENT, INK, 5.0)
-	# Coiled copper wire
-	_fill_ellipse(img, 24, 24, 12, 10, Color.TRANSPARENT, Color("d97a41"), 3.2)
-	_fill_ellipse(img, 24, 24, 7.5, 6, Color.TRANSPARENT, Color("f2a566"), 2.4)
-	_draw_seg(img, Vector2(12, 31), Vector2(17, 27), 2.4, Color("f2a566"))
-	_draw_seg(img, Vector2(31, 20), Vector2(36, 15), 2.4, Color("f2a566"))
-	return _tex(img)
-
-
-func _make_spoon_icon() -> ImageTexture:
-	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	_draw_seg(img, Vector2(15, 34), Vector2(28, 21), 6.0, INK)
-	_draw_seg(img, Vector2(15, 34), Vector2(28, 21), 3.1, Color("a9a495"))
-	_fill_ellipse(img, 31, 17, 8, 6, Color("c2baaa"), INK, 2.2)
-	return _tex(img)
-
-
-func _make_trowel_icon() -> ImageTexture:
-	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	# Wooden grip (top-right)
-	_draw_seg(img, Vector2(27, 21), Vector2(36, 12), 7.0, INK)
-	_draw_seg(img, Vector2(27, 21), Vector2(36, 12), 4.6, Color("c98a4b"))
-	# Steel ferrule + wide pointed spade blade (bottom-left)
-	_draw_seg(img, Vector2(23, 25), Vector2(28, 20), 4.2, Color("9eb3bf"))
-	_fill_ellipse(img, 18, 30, 9.0, 6.2, Color("c4d7e0"), INK, 2.2)
-	_draw_seg(img, Vector2(11, 36), Vector2(22, 26), 2.4, Color("edf6fa"))
-	return _tex(img)
-
-
-func _make_tape_icon() -> ImageTexture:
-	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	_fill_circle(img, 24, 24, 13.0, Color("b4c2c9"), INK, 2.4)
-	_fill_circle(img, 24, 24, 6.2, Color("6e553b"), INK, 2.0)
-	_fill_circle(img, 24, 24, 3.6, Color("172129"))
-	_fill_rrect(img, 26, 30, 12, 6, 1, Color("d4e0e6"), INK, 1.6)
-	return _tex(img)
-
-
-func _make_key_icon() -> ImageTexture:
-	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	_fill_circle(img, 16, 24, 7.5, Color("f5cf5b"), INK, 2.2)
-	_fill_circle(img, 16, 24, 2.8, Color("241e10"))
-	_fill_rrect(img, 22, 21, 17, 6, 2, Color("f5cf5b"), INK, 2.0)
-	_fill_rrect(img, 30, 26, 4, 6, 1, Color("f5cf5b"), INK, 1.5)
-	_fill_rrect(img, 35, 26, 4, 5, 1, Color("f5cf5b"), INK, 1.5)
-	return _tex(img)
-
-
-func _make_plank_icon() -> ImageTexture:
-	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	_fill_rrect(img, 8, 18, 32, 12, 2, Color("c48a52"), INK, 2.2)
-	_draw_seg(img, Vector2(12, 24), Vector2(36, 24), 1.5, Color("7a4e26"))
-	return _tex(img)
-
-
-func _make_note_icon() -> ImageTexture:
-	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	_fill_rrect(img, 11, 8, 26, 32, 3, Color("f5e9c6"), INK, 2.4)
-	for ly in [16, 22, 28]:
-		_draw_seg(img, Vector2(16, ly), Vector2(32, ly), 2.2, Color("7a6646"))
 	return _tex(img)
 
 

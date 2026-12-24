@@ -174,6 +174,15 @@ func _exit_tree() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if not event.pressed:
+			controls.work_pointer(role, false)
+		elif not role.is_empty() and minigame_overlay.visible:
+			var slot := minigame_overlay.shop_slot()
+			if slot >= 0:
+				controls.taps[role].append(["Triangle", "Circle", "Square", "NOW"][slot])
+			elif minigame_overlay.state.get("kind") == "job":
+				controls.work_pointer(role, true)
 	if event is InputEventMouseButton and event.pressed and not role.is_empty():
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			target_zoom = clampf(target_zoom + 0.08, MIN_ZOOM, MAX_ZOOM)
@@ -263,6 +272,8 @@ func apply_view(next: Dictionary) -> void:
 		sfx.reset_steps()
 	if minigame_overlay:
 		minigame_overlay.apply_state(next.get("minigame", {}) if cur_mode == "play" else {})
+		if minigame_overlay.state.get("kind") != "job":
+			controls.work_pointer(role, false)
 	if pause_overlay:
 		pause_overlay.visible = cur_mode == "paused"
 	if victory_overlay:

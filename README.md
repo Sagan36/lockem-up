@@ -21,7 +21,17 @@ Start the room server and open one game instance per player. The game opens dire
 
 A day lasts 15 real minutes. Morning lasts 4 minutes, followed by a 60-second escort to the mess hall, 90 seconds inside, 5 minutes of afternoon activities, a 90-second return to cells and 2 minutes of lockdown. Release movement to follow the route automatically. Late players are brought inside when the doors close. Both players can press **E** by their own beds to rest until morning. Moving cancels your vote. Use **Q+E** to access the mattress stash at night.
 
-Go east from the courtyard for the commissary, greenhouse, dormitory and boxing club. The quarry is south of the greenhouse. Press **E** and follow **1 / 2 / 3** to deliver stone for $18. Each delivery grants access to one pickaxe at the rack southwest of the cart. Stealing makes noise and adds 30 heat. Hold **E** in the Navigator's tunnel corner to dig. In the shop use **1-4** to buy and **G** to leave.
+Go east from the courtyard for the commissary, greenhouse, dormitory and boxing club. The quarry is south of the greenhouse. Press **E** to enter a station, then use **E** or the **left mouse button** for the work challenge. **G** cancels without pay.
+
+| Station | Requirement | How to play |
+| --- | --- | --- |
+| Quarry | Pickaxe and 10 energy | Strike three copper seams on the rotating dial. The needle accelerates and reverses after a hit. |
+| Yard garden and greenhouse | Garden trowel and 6 energy | Hold to raise flow, release to lower it. Keep it inside the target until the bar fills three times. |
+| Workshop and kitchen | 7 and 5 energy respectively | Hold to charge and release inside the target three times. |
+| Library | 10 energy | Memorize three flashes and repeat the sequence with **1 / 2 / 3**. |
+| Gym and boxing | 12 energy | Time three repetitions inside the target. |
+
+Borrow a pickaxe for free at the rack southwest of the ore cart. Leaving before a delivery returns the loan. After delivering stone for $18, return the pickaxe at the rack or leave with it for **+30 heat** and a noise alert. Escorts collect loans. Hold **E** in the Navigator's tunnel corner to dig with a stolen tool. Each successful tool job costs five durability. Repair with tape and **H**. Work mistakes cost two energy and make noise. Three mistakes end the attempt. The commissary accepts clicks or **1-4**. A trowel is also available in the yard.
 
 The Navigator can toggle guards with **Ctrl+Shift+X** and force doors open with **Ctrl+Shift+O**. The second switch suspends escort and confinement for both players. Turning it off before reunion returns the players to their cells. Restart clears both switches.
 
