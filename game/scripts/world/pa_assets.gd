@@ -780,24 +780,33 @@ func _make_timber_carry() -> ImageTexture:
 	return _tex(img)
 
 
-func _build_items() -> void:
-	var atlas: Texture2D = preload("res://assets/industrial/shift-tools.png")
-	var names := [
-		"flimsy_pickaxe", "flimsy_shovel", "garden_trowel", "crowbar",
-		"service_key", "copper_wire", "duct_tape", "metal_spoon",
-		"inmate_uniform", "metal_sheet", "boat_timber", "note",
-		"mining", "tool_rack", "shop", "harvest",
-	]
-	var xs := [0, 313, 625, 943, 1254]
-	var ys := [0, 318, 623, 930, 1254]
+func _load_item_grid(atlas: Texture2D, names: Array, xs: Array, ys: Array) -> void:
+	var columns := xs.size() - 1
 	for i in names.size():
+		if names[i] == "":
+			continue
 		var icon := AtlasTexture.new()
 		icon.atlas = atlas
-		var col := i % 4
-		var row := i / 4
+		var col := i % columns
+		var row := i / columns
 		icon.region = Rect2(xs[col], ys[row], xs[col + 1] - xs[col], ys[row + 1] - ys[row])
 		icon.filter_clip = true
 		items[names[i]] = icon
+
+
+func _build_items() -> void:
+	_load_item_grid(preload("res://assets/industrial/inmate-kit.png"), [
+		"service_key", "keyring", "knife", "copper_wire", "flimsy_pickaxe",
+		"flimsy_shovel", "screwdriver", "wrench", "hammer", "pliers",
+		"duct_tape", "flashlight", "padlock", "note", "id_card",
+		"water", "bandage", "soap", "canned_food", "inmate_uniform",
+	], [0, 284, 554, 817, 1103, 1402], [0, 289, 579, 836, 1122])
+	_load_item_grid(preload("res://assets/industrial/shift-tools.png"), [
+		"", "", "garden_trowel", "crowbar",
+		"", "", "", "metal_spoon",
+		"", "metal_sheet", "boat_timber", "",
+		"mining", "tool_rack", "shop", "harvest",
+	], [0, 313, 625, 943, 1254], [0, 318, 623, 930, 1254])
 	for key in ["boxing", "workshop", "kitchen"]:
 		items[key] = props[key]
 	items["concealable"] = items.metal_spoon

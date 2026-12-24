@@ -161,6 +161,9 @@ func _draw_lockpick(c: Control) -> void:
 	for x in [22, c.size.x - 22]:
 		for y in [20, c.size.y - 20]:
 			Steel.rivet(c, Vector2(x, y), 3)
+	if pins <= 3 and icons.has("padlock"):
+		c.draw_texture_rect(icons.padlock, Rect2(26, 51, 56, 56), false)
+		c.draw_texture_rect(icons.keyring, Rect2(c.size.x - 82, 51, 56, 56), false)
 	var spacing := minf(94.0, (housing.size.x - 68) / pins)
 	var travel := c.size.y - 70
 	var tolerance := float(state.get("tolerance", 0.11))
