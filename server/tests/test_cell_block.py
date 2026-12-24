@@ -127,8 +127,10 @@ class CellBlockTests(unittest.TestCase):
         game.tick({NAV: {"press": ["use"]}})
         self.finish_work(game)
         self.assertTrue(game.items[key]["delivered"])
-        game.ticks = MEAL_START * HZ - 1
+        game.ticks = (MEAL_START - 35) * HZ - 1
         game.tick({})
+        self.assertTrue(game.active_dig_tool(NAV))
+        game.tick({NAV: {"press": ["repair"]}})
         self.assertFalse(game.active_dig_tool(NAV))
         self.assertEqual(game.personal_heat[NAV], 0)
 
@@ -157,39 +159,47 @@ class CellBlockTests(unittest.TestCase):
         game.reunited = True
         game.open_doors.update("nsABY")
         place(game, NAV, *game.activities["mining"]["position"])
-        game.ticks = ROUTINE_PHASES[0][1] * HZ - 1
-        for _ in range(18 * HZ):
-            game.tick({})
+        game.ticks = (MEAL_START - 35) * HZ - 1
+        game.tick({})
         self.assertEqual(len(game.escorts), 2)
+        self.assertNotIn(NAV, game.follow)
+        for _ in range(20 * HZ):
+            game.tick({r: {"held": ["use"]} for r in ROLES})
         for role in ROLES:
             self.assertEqual(game.tile_at(game.players[role].pos), "f")
-        place(game, SMUG, *game.activities["shop"]["position"])
-        game.act_use(SMUG)
-        game.ticks = MEAL_START * HZ - 1
-        game.tick({})
-        self.assertIsNone(game.minigames[SMUG])
-        self.assertEqual(game.tile_at(game.players[SMUG].pos), "f")
-        self.assertTrue(game.closed("h") and game.closed("M"))
-        game.ticks += ROUTINE_PHASES[2][1] * HZ
+        self.assertEqual(game.schedule, "meal_time")
+        self.assertTrue(all(game.closed(m) for m in "hM27"))
+        game.ticks += 75 * HZ
         game.tick({})
         self.assertFalse(game.closed("h"))
         self.assertTrue(game.closed("M"))
-        game.ticks = ROUTINE_CYCLE_TICKS - ROUTINE_PHASES[-1][1] * HZ - 1
+        game.ticks = ROUTINE_CYCLE_TICKS - 160 * HZ - 1
+        game.day_start = 0
+        for role in ROLES:
+            place(game, role, *game.spawns[role])
         game.tick({})
         self.assertTrue(game.closed("n") and game.closed("s"))
         game.tick({NAV: {"press": ["use"]}})
         self.assertEqual(game.schedule, "lockdown")
         game.tick({SMUG: {"press": ["use"]}})
-        self.assertEqual(game.schedule, "free_time")
+        self.assertEqual(game.schedule, "roll_call")
         self.assertFalse(game.closed("n") or game.closed("s"))
-        self.assertEqual(game.prison_clock(), "08:00")
+        self.assertEqual(game.prison_clock(), "07:00")
 
     def finish_work(self, game):
         for _ in range(12 * HZ):
             mg = game.minigame_view(NAV)
             if not mg:
                 return
+            if mg["kind"] == "choice":
+                game.tick({NAV: {"press": ["drop"]}})
+                return
             frame = {}
+            if mg["station"] == "harvest" and mg["bed"] != mg["valve"]:
+                frame["press"] = ["Triangle" if not mg["bed"] else "Circle"]
+            if mg["station"] == "workshop" and mg["cursor"] == 0 and mg["heat"] > .15:
+                game.tick({})
+                continue
             distance = abs(mg["cursor"] - mg["center"])
             if mg["mode"] == "strike":
                 if min(distance, 1 - distance) < 0.02 and not mg["cooldown"]:
@@ -535,7 +545,7 @@ class CellBlockTests(unittest.TestCase):
         self.assertFalse(game.noises[-1]["masked"])
         self.assertAlmostEqual(game.noises[-1]["radius"], 6.0)
 
-        s.x, s.z = 22.5, 34.5
+        s.x, s.z = game.distractors["tray_rack"]["position"]
         game.tick({SMUG: {"press": ["use"]}})
         self.assertGreater(game.distractors["tray_rack"]["active_ticks"], 0)
         mess_guard = next(g for g in game.guards if g.id == "mess_patrol")
@@ -610,23 +620,26 @@ class CellBlockTests(unittest.TestCase):
             if game.tunnel_open:
                 break
         self.assertTrue(game.tunnel_open)
-        self.assertEqual(game.items["metal_spoon"]["state"], "used")
-        self.assertNotIn("metal_spoon", game.inventory[NAV])
-
-        # First player crawls through to coast -> still waiting (1/2), not won yet.
+        self.assertIn("metal_spoon", game.inventory[NAV])
         game.tick({NAV: {"press": ["use"]}})
-        self.assertEqual(n.pos, game.tunnel["exit"])
-        self.assertEqual(game.mode, "play")
-        self.assertEqual(game.tunnel_ready, [NAV])
-
-        # First player can crawl back to cell -> ready drops to 0.
+        self.assertEqual(n.pos, game.lower["lower_entry"])
+        self.assertEqual(game.view(NAV)["layer"], -1)
         game.tick({NAV: {"press": ["use"]}})
         self.assertEqual(n.pos, game.tunnel["entry"])
-        self.assertEqual(game.tunnel_ready, [])
-
-        # Both crawl through -> joint victory freezes simulation.
-        s.x, s.z = game.tunnel["entry"]
-        game.tick({NAV: {"press": ["use"]}, SMUG: {"press": ["use"]}})
+        game.inv_sys.spawn_crafted_item(NAV, "timber_brace", n.pos)
+        for x in (45,48,50,53):
+            place(game, NAV, x-.5, 53.5)
+            self.assertFalse(game.can_stand(x+.5,53.5))
+            for _ in range(2*HZ):
+                game.tick({NAV: {"held": ["use"]}})
+            self.assertTrue(game.can_stand(x+.5,53.5))
+        self.assertIn((50,53), game.underground_sys.braces)
+        place(game, NAV, *game.lower["lower_exit"])
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(n.pos, game.tunnel["exit"])
+        self.assertEqual(game.tunnel_ready, [NAV])
+        place(game, SMUG, *game.lower["lower_exit"])
+        game.tick({SMUG: {"press": ["use"]}})
         self.assertEqual(game.mode, "won")
         self.assertEqual(game.victory["route"], "tunnel")
         self.assertEqual(game.view(NAV)["mode"], "won")
@@ -713,6 +726,12 @@ class CellBlockTests(unittest.TestCase):
         # Adjust to target slot and test -> repaired!
         game.tick({NAV: {"press": [slot_keys[game.boat_target_slot - 1]]}})
         game.tick({SMUG: {"press": ["use"]}})
+        self.assertFalse(game.boat_repaired)
+        for _ in range(4 * HZ):
+            pressure = game.minigames[SMUG]["pressure"]
+            game.tick({NAV: {"held":["use"]}, SMUG: {"held":["use"] if pressure < .6 else []}})
+            if game.boat_repaired:
+                break
         self.assertTrue(game.boat_repaired)
         self.assertIsNone(game.minigames[NAV])
 
@@ -780,10 +799,10 @@ class CellBlockTests(unittest.TestCase):
         for _ in range(3):
             mg = game.minigames[NAV]
             for _ in range(120):
-                game.tick({})
+                game.tick({NAV: {"held": ["use"] if mg["reps"] % 2 == 0 else []}})
                 if mg["zone_min"] <= mg["cursor"] <= mg["zone_max"]:
                     break
-            game.tick({NAV: {"press": ["use"]}})
+            game.tick({NAV: {"press": ["Triangle"]}})
         self.assertIsNone(game.minigames[NAV])
         self.assertGreater(game.strength_ticks[NAV], 0)
 
@@ -803,22 +822,11 @@ class CellBlockTests(unittest.TestCase):
         game.tick({NAV: {"press": ["use"]}})
         self.assertEqual(game.minigames[NAV]["kind"], "pool")
 
-        # Sink 2 pool shots to earn +1 Favor Token.
-        for _ in range(2):
-            mg = game.minigames[NAV]
-            for _ in range(180):
-                game.tick({})
-                if abs(mg["aim"] - mg["target_aim"]) <= 0.12:
-                    break
-            game.tick({NAV: {"press": ["use"]}})  # Lock aim
+        for angle in (3441, 159):
+            game.tick({NAV: {"press": [f"cue:{angle}:78"]}})
             for _ in range(120):
                 game.tick({})
-                if mg["power"] >= 0.65:
-                    break
-            game.tick({NAV: {"press": ["use"]}})  # Strike
-            for _ in range(60):
-                game.tick({})
-                if game.minigames[NAV] is None or game.minigames[NAV]["stage"] == "aim":
+                if not game.minigames[NAV] or game.minigames[NAV]["stage"] == "aim":
                     break
         self.assertIsNone(game.minigames[NAV])
         self.assertEqual(game.favors[NAV], 1)
@@ -840,14 +848,15 @@ class CellBlockTests(unittest.TestCase):
         view = game.view(NAV)
         self.assertEqual(len(view["npcs"]), 18)
 
-        # Advance into meal_time and confirm athletes start walking toward Canteen.
+        # During meal call the canteen doors are open for the athletes.
         athlete = game.npc_by_id["athlete_1"]
         start_pos = athlete.pos
         game.reunited = True
-        game.ticks = (MEAL_START + 1) * HZ
+        game.ticks = (MEAL_START - 30) * HZ
         for _ in range(40):
             game.tick({})
         self.assertNotEqual(athlete.pos, start_pos)
+        game.ticks = (MEAL_START + 1) * HZ
 
         # Open Cafeteria Tray minigame, pick 1 portion, cancel cleanly -> no alibi granted.
         s = game.players[SMUG]
@@ -999,7 +1008,8 @@ class CellBlockTests(unittest.TestCase):
                     # Guards only move on once they really stand on the waypoint.
                     self.assertLessEqual(math.dist(guard.pos, guard.waypoints[index]), 0.1, guard.id)
                     visited[guard.id].append(index)
-        self.assertEqual(len(visited), 6)
+        self.assertIn("dock_patrol", visited)
+        self.assertEqual(len(visited), 7)
         for guard in game.guards:
             count = len(guard.waypoints)
             expected = [i % count for i in range(len(visited[guard.id]))]
@@ -1264,7 +1274,7 @@ class CellBlockTests(unittest.TestCase):
         check_objectives()
         for role in ROLES:
             self.assertEqual(objectives[role][0][:5], "Act 1")
-            self.assertTrue(objectives[role][-1].startswith("Plan your escape"))
+            self.assertTrue(objectives[role][-1].startswith("Pedreira e loja"))
             self.assertGreaterEqual(len(objectives[role]), 6)
         place(game, NAV, 10.5, 8.5)
         self.assertEqual(game.sector_access(NAV), "allowed")  # The sweep is over.
@@ -1494,6 +1504,9 @@ class CellBlockTests(unittest.TestCase):
         for target in sequence:
             self.assertIn(target, (1, 2, 3))
             game.tick({NAV: {"press": [SYMBOLS[target - 1]]}})
+        self.assertEqual(game.minigames[NAV]["station_id"], "clue")
+        game.tick({NAV: {"press": ["Triangle"]}})
+        self.assertIn(0, game.clues[NAV])
         self.assertIsNone(game.minigames[NAV])
         self.assertEqual(game.stats[NAV]["intellect"], 33)
         self.assertGreater(game._lockpick_tolerance(NAV), base_tol)

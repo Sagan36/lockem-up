@@ -178,9 +178,7 @@ class InventorySystem:
             return True
         return False
 
-    def repair_tool(self, role: str) -> tuple[bool, str]:
-        if not self.has_item(role, "duct_tape"):
-            return False, "Need Duct Tape from Maintenance to repair tools"
+    def repair_target(self, role):
         inv = self.inventory[role]
         target_key = ""
         idx = self.selected_slot[role]
@@ -196,6 +194,21 @@ class InventorySystem:
             ]
             if damaged:
                 target_key = min(damaged, key=lambda k: self.items[k]["durability"])
+        return target_key
+
+    def repair_preview(self, role):
+        key = self.repair_target(role)
+        if not key:
+            return {}
+        tool = self.items[key]
+        amount = float(item_spec("duct_tape").get("repair_amount", DEFAULT_REPAIR_AMOUNT))
+        return dict(id=tool.get("item_id",key), name=tool["name"], before=tool["durability"]/tool["max_durability"],
+                    after=min(1., (tool["durability"]+amount)/tool["max_durability"]))
+
+    def repair_tool(self, role: str) -> tuple[bool, str]:
+        if not self.has_item(role, "duct_tape"):
+            return False, "Need Duct Tape from Maintenance to repair tools"
+        target_key = self.repair_target(role)
         if not target_key:
             return False, "No damaged tool to repair"
         tool = self.items[target_key]

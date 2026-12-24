@@ -10,11 +10,13 @@ const INTERIOR := Steel.INTERIOR
 const AMBER := Color("f09c24")
 const HAZARD := Color("c99224")
 const CYAN := Color("3de6e6")
-const PHASE_LABELS := {"meal_call": "TO MESS", "night_call": "TO CELLS", "afternoon": "PM", "free_time": "FREE", "meal_time": "MEAL", "lockdown": "LOCKDOWN"}
+const PHASE_LABELS := {"roll_call":"CONTAGEM","free_time":"LIVRE","meal_call":"À MESA","meal_time":"ALMOÇO",
+	"afternoon":"TARDE","recreation":"RECREIO","night_call":"CELAS","lockdown":"NOITE"}
 const VIEW_TILES_W := 24.0
 const VIEW_TILES_H := 20.0
 
 var layout: Array = []
+var routes: Array = []
 var map_w := 0
 var map_h := 0
 var door_defs := {}
@@ -31,8 +33,9 @@ func _init() -> void:
 	custom_minimum_size = Vector2(218.0, 258.0)
 
 
-func configure_map(map_layout: Array, doors_data: Dictionary) -> void:
+func configure_map(map_layout: Array, doors_data: Dictionary, signs: Array = []) -> void:
 	layout = map_layout
+	routes = signs
 	door_defs = doors_data
 	map_h = layout.size()
 	map_w = 0
@@ -203,6 +206,33 @@ func _draw() -> void:
 			draw_circle(mp, 3.2, INK)
 			draw_circle(mp, 2.2, gcol)
 
+		var lower: Dictionary = state.get("foundations", {})
+		var pit := Rect2(to_mini.call(39, 50), Vector2(21 * sx, 15 * sz))
+		if lower.is_empty():
+			for entry: Array in routes:
+				var at: Vector2 = to_mini.call(entry[0],entry[1])
+				if map_rect.grow(-5).has_point(at):
+					preload("res://scripts/world/wing_details.gd").sign(self, at, entry, true)
+			if pit.intersects(map_rect):
+				draw_rect(map_rect.intersection(pit), INTERIOR)
+		else:
+			draw_rect(map_rect, INTERIOR)
+			for z in range(50,65):
+				for x in range(39,60):
+					if layout[z][x] == "#":
+						continue
+					var tile := Rect2(to_mini.call(x,z), Vector2(sx,sz))
+					if tile.intersects(map_rect):
+						draw_rect(map_rect.intersection(tile), METAL_HI)
+			for block: Array in lower.tiles:
+				var rock: Vector2 = to_mini.call(block[0]+.5,block[1]+.5)
+				if map_rect.grow(-4).has_point(rock):
+					draw_circle(rock, 3.5, Color("c9482d"))
+			for key in ["lower_entry","chute","lower_exit"]:
+				var point: Vector2 = to_mini.call(lower[key][0],lower[key][1])
+				if map_rect.grow(-5).has_point(point):
+					_draw_diamond(point, 4, AMBER)
+
 		# Orange Diamond ◇ for Partner (when visible) or Tunnel landmark
 		if state.has("partner"):
 			var pp: Array = state.get("partner", [])
@@ -256,7 +286,12 @@ func _draw() -> void:
 	var access_row := Rect2(sub_r.position + Vector2(0, 19), sub_r.size)
 	draw_rect(access_row, Steel.INTERIOR)
 	var remaining := maxi(0, ceili(float(routine.get("remaining", 0.0))))
-	var access_text := "%s  /  %ds" % [access.to_upper(), remaining]
+	var status: String = {"restricted":"RESTRITO", "allowed":"LIVRE", "tolerated":"ATENÇÃO"}.get(access, access)
+	var next := {"roll_call":"MANHÃ", "free_time":"CHAMADA", "meal_call":"ALMOÇO", "meal_time":"TARDE",
+		"afternoon":"RECREIO", "recreation":"RECOLHER", "night_call":"NOITE", "lockdown":"CONTAGEM"}
+	if remaining <= 10 and phase in ["meal_call", "night_call"]:
+		acc_col = Color("ff8356")
+	var access_text := "%s · %ds → %s" % [status, remaining, next.get(phase, "")]
 	draw_string(font, access_row.position + Vector2(6, 13), access_text, HORIZONTAL_ALIGNMENT_LEFT, access_row.size.x - 42, 10, acc_col)
 	draw_string(font, access_row.position + Vector2(access_row.size.x - 35, 13), "L%d" % int(state.get("layer", 1)), HORIZONTAL_ALIGNMENT_RIGHT, 29, 10, Steel.DIM)
 	# 5 compact security pips on right

@@ -12,11 +12,58 @@ const DIM := Steel.DIM
 const EDGE := Steel.METAL
 const DEFAULT_URL := "ws://127.0.0.1:8765"
 
+var sweep := Control.new()
+var clock := 0.0
+
+
+func _process(delta: float) -> void:
+	if visible:
+		clock += delta
+		sweep.queue_redraw()
+
+
+func _draw_dossier() -> void:
+	var c := sweep
+	# Light from the gallery lamp catches airborne dust.
+	for i in 55:
+		var t := fmod(clock*.12 + i*.713,1.)
+		var p := Vector2(746 + fposmod(i*113.7,520) + sin(i+clock)*10, 620 - t*490)
+		c.draw_circle(p,1+i%2,Color(1,.79,.43,.32*sin(t*PI)))
+	var card := Rect2(48,34,642,652)
+	c.draw_colored_polygon(Steel.chamfer(card,18),Color("171410e8"))
+	Steel.weather_bevel(c,card,18)
+	for corner in [Vector2(70,56),Vector2(668,56),Vector2(70,664),Vector2(668,664)]:
+		Steel.rivet(c,corner,3)
+	for i in 9:
+		var at := Vector2(527+i*13,145)
+		c.draw_line(at,at+Vector2(8,-16),Color("b67b33"),6)
+	if form.visible:
+		for i in 2:
+			var r := Rect2(82,295+i*129,576,121)
+			c.draw_colored_polygon(Steel.chamfer(r,8),Color("302a23"))
+			c.draw_rect(Rect2(r.position,Vector2(4,51)), AMBER if not i else Color("75baab"))
+			var icon := "Navigator" if not i else "Smuggler"
+			if portraits.has(icon):
+				c.draw_texture_rect(portraits[icon], Rect2(r.position + Vector2(9,1),Vector2(48,62)),false)
+	else:
+		c.draw_rect(Rect2(90,219,560,126),Color("29241e"))
+		for i in 6:
+			var x := 102+i*91
+			c.draw_line(Vector2(x,341),Vector2(x+71,341), AMBER,3)
+			if i < invite.length():
+				c.draw_string(Steel.display_font(),Vector2(x,312),invite[i],HORIZONTAL_ALIGNMENT_CENTER,71,74,AMBER)
+	c.draw_line(Vector2(89,609),Vector2(650,609),EDGE,1)
+	var id_plate := Rect2(902,622,324,49)
+	c.draw_colored_polygon(Steel.chamfer(id_plate,8),Color("17130fe8"))
+	c.draw_string(Steel.display_font(),Vector2(914,653),"BLOCK A     /     02   ·   ONLINE CO-OP",HORIZONTAL_ALIGNMENT_CENTER,300,17,PALE)
+
+
+var portraits := {}
 var address := LineEdit.new()
 var code := LineEdit.new()
 var form := Control.new()
 var waiting := Control.new()
-var invite: Label
+var invite: String = ""
 var room_address: Label
 var status: Label
 var back_button := Button.new()
@@ -47,6 +94,9 @@ func _ready() -> void:
 	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	place(self, scrim, Rect2(0, 0, 1280, 720))
 
+	sweep.mouse_filter = MOUSE_FILTER_IGNORE
+	sweep.draw.connect(_draw_dossier)
+	place(self, sweep, Rect2(0,0,1280,720))
 	var emblem := TextureRect.new()
 	emblem.texture = preload("res://assets/icon.svg")
 	emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -65,12 +115,12 @@ func _ready() -> void:
 	if address.text.is_empty():
 		address.text = DEFAULT_URL
 	address.text_submitted.connect(func(_value: String): code.grab_focus())
-	label(form, "Navigator", Rect2(0, 103, 540, 28), 23, PALE)
-	label(form, "Create a room and share your code.", Rect2(0, 135, 540, 22), 15, DIM)
+	label(form, "Navigator", Rect2(58, 103, 490, 28), 23, PALE)
+	label(form, "Create a room and share your code.", Rect2(58, 135, 490, 22), 15, DIM)
 	button(form, Button.new(), Rect2(0, 166, 560, 46), "Create room", func(): submit(false), true)
 
-	label(form, "Smuggler", Rect2(0, 232, 540, 28), 23, PALE)
-	label(form, "Enter the code from your partner.", Rect2(0, 264, 540, 22), 15, DIM)
+	label(form, "Smuggler", Rect2(58, 232, 490, 28), 23, PALE)
+	label(form, "Enter the code from your partner.", Rect2(58, 264, 490, 22), 15, DIM)
 	field(code, Rect2(0, 295, 270, 46), "Room code")
 	code.max_length = 6
 	code.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -78,7 +128,7 @@ func _ready() -> void:
 	button(form, Button.new(), Rect2(284, 295, 276, 46), "Join room", func(): submit(true))
 
 	place(self, waiting, Rect2(90, 219, 560, 312))
-	invite = label(waiting, "", Rect2(0, 20, 560, 125), 92, AMBER)
+	waiting.mouse_filter = MOUSE_FILTER_IGNORE
 	room_address = label(waiting, "", Rect2(0, 147, 560, 40), 18, DIM)
 	room_address.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button(waiting, copy_button, Rect2(0, 213, 250, 48), "Copy code", copy_code)
@@ -86,7 +136,7 @@ func _ready() -> void:
 	status = label(self, "", Rect2(90, 553, 560, 46), 15, PALE)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	button(self, back_button, Rect2(90, 623, 146, 40), "Esc   Back", func(): back.emit())
-	label(self, play_hint, Rect2(253, 620, 550, 44), 14, DIM)
+	label(self, play_hint, Rect2(253, 620, 392, 44), 14, DIM)
 	hide()
 
 
@@ -159,7 +209,7 @@ func connecting() -> void:
 	show()
 	form.hide()
 	waiting.show()
-	invite.text = ""
+	invite = ""
 	room_address.text = address.text
 	copy_button.hide()
 	back_button.text = "Esc   Cancel"
@@ -167,12 +217,12 @@ func connecting() -> void:
 
 
 func show_code(value: String) -> void:
-	invite.text = value
+	invite = value
 	copy_button.text = "Copy code"
 	copy_button.show()
 	status.text = "Waiting for the Smuggler. Share the server address and code. Invites expire after 10 minutes."
 
 
 func copy_code() -> void:
-	DisplayServer.clipboard_set(invite.text)
+	DisplayServer.clipboard_set(invite)
 	copy_button.text = "Copied"

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-PT">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lock’em Up · Planta proposta</title>
+<style>
+*{box-sizing:border-box}
+body{background:#151919;color:#f6ead3;font:16px/1.5 system-ui;margin:auto;max-width:1180px;padding:3vw}
+header,nav,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between}
+h1{font-size:clamp(26px,4vw,46px);margin:0;letter-spacing:-.04em}
+small,strong{color:#f3be6c;letter-spacing:.1em;font-size:12px;text-transform:uppercase}
+nav{margin:18px 0}
+button{font:inherit;background:#262d2c;border:1px solid #676656;color:inherit;padding:8px 15px;border-radius:4px;cursor:pointer}
+button[aria-pressed=true]{background:#f3be6c;color:#201b13;border-color:#ffc574}
+button:hover,button:focus-visible{outline:2px solid #f3be6c;outline-offset:3px}
+.map{overflow:auto;background-color:#202626;background-image:linear-gradient(#afc5ba08 1px,transparent 1px),linear-gradient(90deg,#afc5ba08 1px,transparent 1px);background-size:22px 22px;border:1px solid #555747}
+svg{display:block;width:100%;min-width:770px}
+text{font-family:system-ui;fill:#f6ead3;font-size:15px;text-anchor:middle;font-weight:600}
+.legend{font-size:14px;color:#d4ccb9;margin:15px 0;gap:22px}
+.legend span:before{content:"";display:inline-block;width:25px;border-top:3px solid;margin-right:8px;vertical-align:middle}
+.legend span:nth-child(2):before{border-top:dashed #e9af58}
+.legend span:nth-child(3):before{border-top:dotted #ee8171}
+.legend span:nth-child(4):before{color:#79e0ca}
+#detail{border-left:3px solid #f3be6c;padding:8px 16px;margin:16px 0;background:#252a28;min-height:64px}
+footer{color:#acac9e;font-size:14px}
+</style>
+<header><div><small>Lock’em Up &nbsp; / &nbsp; Estudo de circulação</small><h1>Prisão da ilha</h1></div><strong>Proposta · sem escala</strong></header>
+<nav aria-label="Horário ou percurso">
+<button data-mode="day">Dia livre</button><button data-mode="work">Entrega industrial</button>
+<button data-mode="lunch">Almoço</button><button data-mode="night">Noite</button>
+<button data-mode="tunnel">Fuga pelo túnel</button><button data-mode="boat">Fuga pelo cais</button>
+</nav>
+<div class="map"><svg viewBox="0 0 1060 630" role="img" aria-label="Esquema de ligações entre setores, norte em cima e costa em baixo" id="plan"></svg></div>
+<div class="legend"><span>Circulação livre</span><span>Permissão ou oportunidade</span><span>Porta fechada</span><span>Percurso em destaque</span></div>
+<div id="detail" aria-live="polite"></div>
+<footer>O mapa mostra o acesso dos reclusos depois do tutorial. As linhas verdes nas fugas representam um plano possível com os requisitos cumpridos. Os corredores técnicos são esquemáticos. A costa é comum às duas saídas.</footer>
+<script>
+const rooms = {
+ A:[1,0,'Celas A'], B:[2,0,'Celas B'], D:[3,0,'Dormitório'],
+ V:[0,1,'Visitas'], L:[1,1,'Biblioteca'], P:[2,1,'Praça de contagem'], R:[3,1,'Recreio e boxe'], S:[4,1,'Loja'],
+ H:[0,2,'Enfermaria'], K:[1,2,'Cozinha'], M:[2,2,'Refeitório'], G:[3,2,'Estufa'], T:[4,2,'Vestiário'],
+ F:[0,3,'Fundações'], W:[1,3,'Lavandaria'], X:[2,3,'Segurança'], O:[3,3,'Oficina'], Q:[4,3,'Pedreira'],
+ U:[0,4,'Coletor'], Z:[1,4,'Armazém'], Y:[2,4,'Perímetro'], C:[3,4,'Cais'], I:[4,4,'Costa']
+};
+const free='AB BD BP VL LP PR RS VH LK PM RG GT TQ MX'.split(' ');
+const service='KM KW WZ XO OZ ZY YC CI'.split(' ');
+const tunnel='AF FU UI'.split(' ');
+const points={AF:'318,58 12,58 12,442 106,442',UI:'106,570 106,616 954,616 954,570',
+ OZ:'742,442 742,506 318,506 318,570',PO:'530,186 636,186 636,442 742,442'};
+const views={
+ day:['P R G T Q','A praça distribui a dupla pelo recreio, trabalhos e serviços. A loja fica fora da passagem obrigatória. O balcão da Segurança é público. A sala interna exige autorização.'],
+ work:['P R G T Q O P','Uma entrega abre a ligação da pedreira à oficina. A dupla pode regressar pelo vestiário com revista ou aproveitar a passagem vigiada da oficina.'],
+ lunch:['M','Os reclusos estão no refeitório. As portas da praça e da Segurança fecham. A cozinha atende pela janela de tabuleiros. O pessoal autorizado usa uma entrada controlada.'],
+ night:['A B D','Celas e dormitório fechados. A dupla pode descansar, comunicar pela tubagem ou trabalhar na entrada do túnel. A linha subterrânea só fica disponível após escavação.'],
+ tunnel:['A F U I','A dupla começa na cela A e atravessa as fundações. O traçado agrega as duas variantes subterrâneas. O parceiro pode levar escoras pela manutenção. Ambos têm de alcançar a costa.'],
+ boat:['P M K W Z Y C I','Com autorização de serviço, a dupla consegue usar a cozinha e a lavandaria para chegar à madeira. É preciso atravessar o perímetro, reparar o barco e embarcar em conjunto.']
+};
+function draw(mode){
+ const route=views[mode][0].split(' ');
+ const xy=id=>[rooms[id][0]*212+106,rooms[id][1]*128+58];
+ let links='',active='',boxes='';
+ for(const edge of [...free,...service,...tunnel,'QO','PO']){
+  const [a,b]=edge;
+  const chosen=route.some((v,i)=>i>0&&[edge,b+a].includes(route[i-1]+v));
+  const sealed=mode==='night'||mode==='lunch'||tunnel.includes(edge)||(edge==='QO'&&mode!=='work');
+  const permit=service.includes(edge)||edge==='QO';
+  const color=chosen?'#79e0ca':sealed?'#ee8171':permit?'#e9af58':'#d4ccb9';
+  const line='<polyline points="'+(points[edge]||xy(a)+' '+xy(b))+'" fill="none" stroke="'+color+'" stroke-width="'+(chosen?5:3)+'" stroke-dasharray="'+(chosen?'none':sealed?'3 7':permit?'10 6':'none')+'"/>';
+  if(chosen)active+=line;else links+=line;
+ }
+ for(const id in rooms){
+  const [x,y]=xy(id),on=route.includes(id);
+  boxes+='<g transform="translate('+x+' '+y+')"><rect x="-85" y="-30" width="170" height="60" rx="6" fill="'+(on?'#22463f':'#303534')+'" stroke="'+(on?'#79e0ca':'#8c8976')+'" stroke-width="2"/><text y="5">'+rooms[id][2]+'</text></g>';
+ }
+ document.getElementById('plan').innerHTML=links+active+boxes;
+ document.getElementById('detail').textContent=views[mode][1];
+ document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+}
+document.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>draw(b.dataset.mode)));
+draw('day');
+</script>
+</html>

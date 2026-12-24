@@ -19,21 +19,30 @@ Start the room server and open one game instance per player. The game opens dire
 
 ## Life after the courtyard gate
 
-A day lasts 15 real minutes. Morning lasts 4 minutes, followed by a 60-second escort to the mess hall, 90 seconds inside, 5 minutes of afternoon activities, a 90-second return to cells and 2 minutes of lockdown. Release movement to follow the route automatically. Late players are brought inside when the doors close. Both players can press **E** by their own beds to rest until morning. Moving cancels your vote. Use **Q+E** to access the mattress stash at night.
+The [prison redesign](docs/REDESIGN_DA_PRISAO.md) and [floor plan](docs/planta_prisao.html) describe the original layout proposal. Map v11 realigns the pool table, kitchen, office, power station and quarry entrance. It includes a second reading-room entrance, a dock patrol, solid furnishings and directional signs. White arrows indicate public routes, amber marks service corridors and red marks controlled areas. The minimap uses the same arrows. During freight deliveries either the inspection gate or the loading corridor leads to the quarry. A day starts after the reunion and lasts at most 15 real minutes. Roll call lasts 45 seconds, morning 210, meal call 35, lunch 75, afternoon 240, recreation 90, night call 45 and lockdown 160.
 
-Go east from the courtyard for the commissary, greenhouse, dormitory and boxing club. The quarry is south of the greenhouse. Press **E** to enter a station, then use **E** or the **left mouse button** for the work challenge. **G** cancels without pay.
+Hold **E** for half a second during a call to follow the escort. Movement cancels following. Both players arriving early shortens the call. A missed call triggers a search. Both players can press **E** beside their own beds to rest until morning. Moving cancels your vote. Use **Q+E** to reach the mattress stash.
+
+Choose a shift at the courtyard board for a $3 task bonus. **E** starts an activity and **G** cancels. **F3** toggles assistance for work, locks and boxing. Visit reception for permits and confiscated goods, the clinic or bench to recover and the visiting room to buy or spend favors.
 
 | Station | Requirement | How to play |
 | --- | --- | --- |
-| Quarry | Pickaxe and 10 energy | Strike three copper seams on the rotating dial. The needle accelerates and reverses after a hit. |
-| Yard garden and greenhouse | Garden trowel and 6 energy | Hold to raise flow, release to lower it. Keep it inside the target until the bar fills three times. |
-| Workshop and kitchen | 7 and 5 energy respectively | Hold to charge and release inside the target three times. |
-| Library | 10 energy | Memorize three flashes and repeat the sequence with **1 / 2 / 3**. |
-| Gym and boxing | 12 energy | Time three repetitions inside the target. |
+| Quarry | Pickaxe and 10 energy | Strike three seams with **E** or click. Cash out or risk an extra strike for $5. |
+| Yard garden and greenhouse | Garden trowel and 6 energy | Hold to raise flow, release to lower it. In the greenhouse switch valves with **1 / 2**. |
+| Workshop and kitchen | 7 and 5 energy respectively | Release in the target range. Cool the press between strokes or match the requested portions. |
+| Library | 10 energy | Repeat three flashes with **1 / 2 / 3** and select a clue. |
+| Gym and boxing | 12 energy | Hold **E** to raise, release to lower, **1** to confirm. For boxing use **1 / 2 / 3** to block, dodge or hit. |
+| Pool | Optional $5 wager with **1** | Drag back and release or aim with **A/D**, fine tune with **Q**, set power with **W/S** and shoot with **E**. Before shooting, **2** challenges Milo to a five-ball duel and **3** challenges the more accurate Slick Eddie. Reach three points first. A scratch or no contact awards the opponent a point, and a clean pot keeps the turn. Leaving forfeits the wager. |
 
-Borrow a pickaxe for free at the rack southwest of the ore cart. Leaving before a delivery returns the loan. After delivering stone for $18, return the pickaxe at the rack or leave with it for **+30 heat** and a noise alert. Escorts collect loans. Hold **E** in the Navigator's tunnel corner to dig with a stolen tool. Each successful tool job costs five durability. Repair with tape and **H**. Work mistakes cost two energy and make noise. Three mistakes end the attempt. The commissary accepts clicks or **1-4**. A trowel is also available in the yard.
+Borrow a pickaxe free at the rack southwest of the ore cart. Leaving before a delivery returns the loan. After delivering stone for $18, return the pickaxe at the rack or changing room, or leave with it for **+30 heat**. During calls **H** returns the loan and following the escort also hands it back. Outside calls use **H** with tape to repair tools.
+
+Dig in the Navigator's cell, then press **E** to descend. The north gallery needs a brace made with tape or $8. A partner can send one through the maintenance chute. The south gallery needs a pickaxe and has a sensor. Use **C** then **1 / 2 / 3** to signal between connected sectors. Both players must reach the coast. For the boat, disguise timber in the laundry, deliver it to the hull and keep one player fitting the plank while the other reads pressure and tests the lever. After alignment hold **E** on the hull while the second player presses and releases **E** at the lever. Keep the pressure in green for two seconds. Overpressure makes noise and resets the seal. Both must board.
 
 The Navigator can toggle guards with **Ctrl+Shift+X** and force doors open with **Ctrl+Shift+O**. The second switch suspends escort and confinement for both players. Turning it off before reunion returns the players to their cells. Restart clears both switches.
+
+During meal call inmates form two queues. Evening patrols reverse direction. Guards investigate missing supplies and uncovered tunnels. Sector alerts last 45 to 90 seconds depending on repeat offences. Roll call removes one strike. Talk to inmates and practise their interests to earn trust. At 60 trust, speaking to them grants one favour per inmate per day.
+
+Near your partner check both selected items and press **G** to hand yours over. At a tray, **G** deposits and **E** collects. In boxing, click a response or use **1–3** before the timer expires. Three hits against you end the bout. In the library, watch the three flashes and click the matching plan pieces in order.
 
 ## Run from Rider
 

@@ -8,6 +8,8 @@ const Steel := preload("res://scripts/ui/industrial_ui.gd")
 const INK := Steel.INK
 const Minigame3D := preload("res://scripts/ui/minigame_3d.gd")
 
+const Art := preload("res://scripts/world/inmate_art.gd")
+var actor := "Navigator"
 var icons := {}
 var title_label: Label
 var viewport_box: SubViewportContainer
@@ -98,21 +100,30 @@ func apply_state(next: Dictionary) -> void:
 		hide()
 		return
 	var kind := str(state.get("kind", ""))
-	var is_3d := kind in ["pool", "gym", "cafeteria", "power_sabotage"]
+	if kind != "pool" or state.get("stage") != "aim":
+		pull_start = Vector2.INF
+	var is_3d := kind in ["gym", "cafeteria", "power_sabotage"]
 	viewport_box.visible = is_3d
 	if is_3d:
 		canvas.custom_minimum_size = Vector2(430.0, 48.0)
 		position = Vector2(410, 148)
 		scene_3d.apply_state(state)
 	else:
-		canvas.custom_minimum_size = Vector2(430, 158 if kind in ["lockpick", "shop"] else 114)
+		canvas.custom_minimum_size = Vector2(430, 182 if kind in ["choice", "lockpick", "shop"] else 114)
 		position = Vector2(410, 238)
-		if kind == "job":
+		if kind in ["boxing","library"]:
+			canvas.custom_minimum_size = Vector2(430,238)
+			position.y = 150
+		if kind in ["job", "pool"]:
 			canvas.custom_minimum_size = Vector2(556, 276)
 			position.y = 126
 	title_label.text = str(state.get("title", "MINIGAME"))
 	if kind == "pool":
-		title_label.text = "YARD BILLIARDS    /    " + str(state.stage).to_upper()
+		title_label.text = "SINUCA    /    %d de 2    ·    %d tacadas    ·    $%d" % [state.score, 4 - int(state.shots), state.bet]
+		if not state.get("duel",false) and not state.shots:
+			title_label.text += "    /    2 MILO   3 EDDIE"
+		if state.get("duel",false):
+			title_label.text = "SINUCA    /    TU  %d    ·    %s  %d      /      %s" % [state.score,str(state.opponent).to_upper(),state.rival,"RIVAL" if state.cpu else "TUA VEZ"]
 	elif kind == "lockpick":
 		title_label.text += "    %d / %d" % [int(state.pin) + 1, int(state.pins)]
 	feedback_label.text = str(state.get("feedback", ""))
@@ -126,12 +137,48 @@ func apply_state(next: Dictionary) -> void:
 
 func _draw_minigame(c: Control) -> void:
 	var kind := str(state.get("kind", ""))
-	if kind == "lockpick":
+	if kind == "choice":
+		if state.get("station_id") == "clue":
+			for i in state.solved.size():
+				var p := Vector2(12+i*138,102)
+				c.draw_rect(Rect2(p,Vector2(130,65)),Color("294856"))
+				_plan_piece(c,p,int(state.solved[i]))
+		if state.get("station_id") == "material":
+			var repair: Dictionary = state.repair
+			var icon: Texture2D = icons.get(repair.get("id",""),icons.get("duct_tape"))
+			if icon:
+				c.draw_texture_rect(icon,Rect2(12,101,63,63),false)
+			var line := "Sem ferramentas danificadas"
+			if not repair.is_empty():
+				line = "%s   %d%%  →  %d%%" % [repair.name,repair.before*100,repair.after*100]
+				c.draw_rect(Rect2(88,136,310,6), Steel.METAL)
+				c.draw_rect(Rect2(88,136,310*repair.after,6), Color("79cea1"))
+				c.draw_rect(Rect2(88,136,310*repair.before,6), Steel.AMBER)
+			_work_text(c,Vector2(80,125),330,line,17,Steel.PALE)
+			_work_text(c,Vector2(80,167),330,("Fita disponível" if state.tape else "Sem fita") + "    /    $%d" % state.cash,15,Steel.AMBER)
+		for i in state.options.size():
+			var box := Rect2(4, i * 44 + 2, c.size.x - 8, 38)
+			var hover := box.has_point(c.get_local_mouse_position())
+			c.draw_colored_polygon(Steel.chamfer(box, 6), Steel.METAL if hover else Color("42372b"))
+			c.draw_colored_polygon(Steel.chamfer(Rect2(box.position,Vector2(36,38)),6),Steel.AMBER)
+			_work_text(c,box.position + Vector2(0,25),36,str(i+1),17,INK)
+			c.draw_string(Steel.display_font(), box.position + Vector2(50, 25), state.options[i], HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 54, 15, Steel.PALE)
+	elif kind == "lockpick":
 		_draw_lockpick(c)
 	elif kind == "shop":
 		_draw_shop(c)
 	elif kind == "job":
 		_draw_work(c)
+	elif kind == "boat_pressure":
+		c.draw_rect(Rect2(15,23,400,34), Steel.INTERIOR)
+		c.draw_rect(Rect2(183,23,136,34), Color("34735b"))
+		c.draw_rect(Rect2(391,23,24,34), Color("9b3824"))
+		for i in 21:
+			c.draw_rect(Rect2(15+i*20,23,1,12 if i%5==0 else 6), Steel.PALE)
+		c.draw_rect(Rect2(12+400*float(state.pressure),17,6,46), Steel.AMBER)
+		c.draw_rect(Rect2(15,74,400,9), Steel.METAL)
+		c.draw_rect(Rect2(15,74,400*float(state.seal),9), Color("86e1ae"))
+		_work_text(c,Vector2(15,105),400,"VEDAÇÃO   %d%%" % roundi(state.seal*100),16,Steel.PALE)
 	elif kind == "boat_hull":
 		_draw_boat_hull(c)
 	elif kind in ["gym", "boxing"]:
@@ -163,7 +210,7 @@ func _draw_lockpick(c: Control) -> void:
 			Steel.rivet(c, Vector2(x, y), 3)
 	if pins <= 3 and icons.has("padlock"):
 		c.draw_texture_rect(icons.padlock, Rect2(26, 51, 56, 56), false)
-		c.draw_texture_rect(icons.keyring, Rect2(c.size.x - 82, 51, 56, 56), false)
+		c.draw_texture_rect(icons.get(state.get("tool",""),icons.keyring), Rect2(c.size.x - 82, 51, 56, 56), false)
 	var spacing := minf(94.0, (housing.size.x - 68) / pins)
 	var travel := c.size.y - 70
 	var tolerance := float(state.get("tolerance", 0.11))
@@ -193,15 +240,39 @@ func _draw_lockpick(c: Control) -> void:
 			var base := Vector2(x, c.size.y - 22)
 			var tip := Vector2(x, y + 10)
 			c.draw_line(base, tip, Color("c3b9a2"), 4)
+			if pushing:
+				for k in 5:
+					var f := fmod(anim_t*3+k*.2,1.)
+					var spark := tip + Vector2.from_angle(k*2.7)*16*f
+					c.draw_line(spark,spark+Vector2(2,3),Color(metal,1.-f),2)
+			c.draw_circle(base,5,Steel.EDGE)
 			c.draw_line(base, base + Vector2(43, 0), Steel.AMBER if pushing else Steel.DIM, 6)
 
 
 func shop_slot() -> int:
-	if not visible or state.get("kind") != "shop":
+	if not visible:
+		return -1
+	if state.get("kind") == "library" and not state.preview:
+		for i in 3:
+			if Rect2(12+i*138,104,130,120).has_point(canvas.get_local_mouse_position()):
+				return i
+	if state.get("kind") == "boxing":
+		for i in 3:
+			if Rect2(10+i*139,154,132,52).has_point(canvas.get_local_mouse_position()):
+				return i
+	if state.get("kind") == "choice":
+		for i in state.options.size():
+			if Rect2(4, i * 44 + 2, canvas.size.x - 8, 38).has_point(canvas.get_local_mouse_position()):
+				return i
+	if state.get("kind") == "boxing":
+		for i in 3:
+			if Rect2(10 + i * 139, 154, 132, 52).has_point(canvas.get_local_mouse_position()):
+				return i
+	if state.get("kind") != "shop":
 		return -1
 	var point := canvas.get_local_mouse_position()
 	for i in state.stock.size():
-		if Rect2(3 + 107 * i, 6, 102, 144).has_point(point):
+		if Rect2(3 + 107 * i, 6, 102, 174).has_point(point):
 			return i
 	return -1
 
@@ -211,7 +282,7 @@ func _draw_shop(c: Control) -> void:
 	for i in state.stock.size():
 		var entry: Dictionary = state.stock[i]
 		var x: float = 3.0 + i * 107
-		var rect := Rect2(x, 6, 102, 144)
+		var rect := Rect2(x, 6, 102, 174)
 		c.draw_colored_polygon(Steel.chamfer(rect, 8), Steel.AMBER if i == shop_slot() else Steel.METAL)
 		c.draw_colored_polygon(Steel.chamfer(rect.grow(-2), 7), Steel.INTERIOR)
 		c.draw_string(font, Vector2(x + 9, 26), "[%d]" % (i + 1), HORIZONTAL_ALIGNMENT_LEFT, 42, 14, Steel.DIM)
@@ -219,6 +290,10 @@ func _draw_shop(c: Control) -> void:
 			c.draw_texture_rect(icons[entry.item_id], Rect2(x + 21, 28, 60, 60), false)
 		c.draw_string(font, Vector2(x, 107), entry.name, HORIZONTAL_ALIGNMENT_CENTER, 102, 12, Steel.PALE)
 		c.draw_string(font, Vector2(x, 134), "$%d" % entry.price, HORIZONTAL_ALIGNMENT_CENTER, 102, 19, Steel.AMBER)
+		var status := "CHEIO" if entry.full else ("FALTA $%d" % -entry.after if entry.after < 0 else "SOBRA $%d" % entry.after)
+		_work_text(c, Vector2(x, 152), 102, status, 12, Steel.PALE)
+		var risk := "REVISTA" if entry.risk else "LIVRE"
+		_work_text(c, Vector2(x, 169), 102, risk + (" · %d" % entry.wear if entry.wear else ""), 11, Steel.AMBER if entry.risk else Steel.DIM)
 
 
 func _work_text(c: Control, pos: Vector2, width: float, text: String, size: int, color: Color) -> void:
@@ -238,8 +313,13 @@ func _draw_work(c: Control) -> void:
 			c.draw_line(Vector2(x - 2, y + 2), Vector2(x + 2, y - 2), INK, 2)
 	c.draw_line(Vector2(289, 20), Vector2(289, 256), Color("514739"), 2)
 	var station := str(state.station)
-	var captions := {"mining": "ROCK FACE", "kitchen": "PORTION SIZE", "workshop": "HYDRAULIC PRESS",
-		"harvest": "IRRIGATION", "gardening": "WATER FLOW"}
+	var captions := {"mining": "PEDREIRA", "kitchen": "DOSE · %d ml" % roundi(500 * state.center),
+		"workshop": "PRENSA · CALOR %d%%" % roundi(100 * state.heat),
+		"harvest": "CANTEIRO %d · VÁLVULA %d" % [1 + state.bed, 1 + state.valve], "gardening": "CAUDAL"}
+	if station == "workshop":
+		c.draw_rect(Rect2(318, 192, 204 * state.heat, 6), Color("ff7646"))
+	if state.assist:
+		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color.WHITE, false, 3)
 	_work_text(c, Vector2(300, 36), 240, captions[station], 15, Steel.DIM)
 	_work_text(c, Vector2(300, 82), 240, "%02d  /  03" % state.step, 37, Steel.PALE)
 	for i in 3:
@@ -247,10 +327,10 @@ func _draw_work(c: Control) -> void:
 		c.draw_rect(r, Steel.AMBER if i < state.step else Color("493f33"))
 		if i == state.step:
 			c.draw_rect(Rect2(r.position, Vector2(64 * state.progress, 8)), Color("87d7b0"))
-	_work_text(c, Vector2(302, 142), 236, "+$%d     /     -%d ENERGY" % [state.pay, state.cost], 17, Steel.AMBER)
+	_work_text(c, Vector2(302, 142), 236, "+$%d     /     -%d ENERGIA" % [state.pay, state.cost], 17, Steel.AMBER)
 	_work_text(c, Vector2(302, 171), 236, "QUOTA   %d/%d      BONUS   $%d" % [state.done, state.quota, state.bonus], 14, Steel.DIM)
 	c.draw_line(Vector2(318, 193), Vector2(522, 193), Steel.METAL)
-	_work_text(c, Vector2(314, 233), 107, "MISTAKES", 14, Steel.DIM)
+	_work_text(c, Vector2(314, 233), 107, "FALHAS", 14, Steel.DIM)
 	for i in 3:
 		c.draw_circle(Vector2(453 + i * 27, 228), 8, Color("f36545") if i < state.misses else Steel.METAL)
 	if state.mode == "strike":
@@ -280,10 +360,15 @@ func _draw_strike(c: Control, pulse: float, accent: Color) -> void:
 	var light := Color("adffca") if hit else Color("fff0d6")
 	c.draw_line(center + direction * 73, center + direction * 124, INK, 9, true)
 	c.draw_line(center + direction * 73, center + direction * 124, light, 4, true)
-	var icon_center := center + Vector2(0, -13 + pulse * 8)
-	c.draw_set_transform(icon_center, -pulse * 0.45)
-	c.draw_texture_rect(icons.flimsy_pickaxe, Rect2(-44, -44, 88, 88), false)
-	c.draw_set_transform(Vector2.ZERO)
+	var swing := roundi(11*sin(clampf(1.-pulse,0,1)*PI)) if pulse > 0 else 0
+	for i in 4:
+		c.draw_circle(Vector2(178+i*8,152+abs(i-2)*5),12-i,Color("655544"))
+	c.draw_texture_rect(Art.action_pose(actor,"mining",swing,0),Rect2(92,59,96,126),false)
+	for i in 12:
+		var f := 1.-pulse
+		var spark := Vector2(187,143) + Vector2(cos(i*2.4)*43*f,75*f*f-(45+i*4)*f)
+		c.draw_circle(spark,3*pulse,Color("c39362") if i%2 else accent)
+		c.draw_line(spark, spark+Vector2(4,-4),Color(accent,pulse),2)
 	var label := "STRIKE" if hit else ("CLOCKWISE" if state.speed > 0 else "REVERSE")
 	if pulse > 0:
 		label = str(state.result).to_upper()
@@ -294,10 +379,48 @@ func _draw_strike(c: Control, pulse: float, accent: Color) -> void:
 func _draw_regulator(c: Control) -> void:
 	var fluid: bool = state.mode == "balance"
 	var tint := Color("87d7b0") if fluid else Steel.AMBER
-	var art := "harvest" if fluid else str(state.station)
-	c.draw_texture_rect(icons[art], Rect2(49, 56, 106, 106), false)
+	if fluid:
+		var beds := 2 if state.station == "harvest" else 1
+		for i in beds:
+			var x := 63 + i * 80 if beds == 2 else 103
+			var chosen := i == int(state.valve)
+			c.draw_rect(Rect2(x-36,73,72,87), Color("272d24"))
+			c.draw_rect(Rect2(x-36,73,72,87),Steel.AMBER if i == state.bed else Steel.METAL,false,2)
+			c.draw_texture_rect(icons.harvest, Rect2(x-34,94,68,68),false)
+			if beds == 2:
+				_work_text(c,Vector2(x-30,91),60,"[%d]" % (i+1),14,Steel.PALE)
+			c.draw_line(Vector2(x,26),Vector2(x,43),Steel.METAL,10)
+			c.draw_line(Vector2(x-10,32),Vector2(x+10,32),Steel.AMBER if chosen else Steel.DIM,4)
+			c.draw_line(Vector2(x,26),Vector2(x,15),Steel.METAL,8)
+			c.draw_line(Vector2(20,15),Vector2(x,15),Steel.METAL,8)
+			if chosen:
+				c.draw_line(Vector2(20,15),Vector2(x,15),Color("70b7d2"),3)
+				c.draw_rect(Rect2(x-34,157-60*state.progress,68,60*state.progress),Color("77cedf65"))
+				for j in 9:
+					var f := fmod(anim_t*1.6+j*.11,1.)
+					c.draw_circle(Vector2(x+sin(j*3.1)*f*22,44+f*f*79),1.2+state.cursor*2,Color("7edcea"))
+	else:
+		var level := float(state.cursor)
+		var stage := "kitchen" if state.station == "kitchen" else "workshop"
+		var area := Rect2(54,16,96,126) if stage == "kitchen" else Rect2(67,5,72,94)
+		c.draw_texture_rect(Art.action_pose(actor,stage,roundi(level*11),0),area,false)
+		if stage == "kitchen":
+			c.draw_colored_polygon(PackedVector2Array([Vector2(38,128),Vector2(166,128),Vector2(149,162),Vector2(55,162)]),Steel.METAL)
+			var ingredient := int(state.step)
+			c.draw_rect(Rect2(54,154-level*22,96,level*22+2),Color(["bf7527","608340","a54e2b"][ingredient]))
+			_work_text(c,Vector2(25,255),156,["CALDO","LEGUMES","GUISADO"][ingredient],16,Steel.AMBER)
+			for k in 9:
+				var f := fmod(anim_t*.95+k*.17,1.)
+				c.draw_circle(Vector2(62+k*10+sin(7*f)*5,137-f*45),3+f*6,Color(1.,.92,.8,(1.-f)*level*.42))
+			_work_text(c,Vector2(43,149),120,"%d ml" % roundi(level*500),15,Steel.PALE)
+		else:
+			c.draw_rect(Rect2(42,149,120,13),Steel.METAL)
+			c.draw_rect(Rect2(56,138,92,10),Steel.EDGE.lerp(Color("ff4e28"),state.heat))
+			c.draw_rect(Rect2(49,92+level*35,105,14),Steel.METAL)
+			for j in 7:
+				c.draw_line(Vector2(51+j*14,105+level*35),Vector2(59+j*14,93+level*35),Steel.AMBER,5)
 	_work_text(c, Vector2(28, 198), 150, "%d%%" % roundi(100 * state.cursor), 27, Steel.PALE)
-	_work_text(c, Vector2(28, 223), 150, "STABILIZE" if fluid else "RELEASE", 14, tint)
+	_work_text(c, Vector2(28, 223), 150, "ESTABILIZAR" if fluid else "LARGAR", 14, tint)
 	var bar := Rect2(193, 31, 44, 214)
 	c.draw_rect(bar.grow(4), Steel.METAL)
 	c.draw_rect(bar, Color("101414"))
@@ -318,8 +441,10 @@ func _draw_boat_hull(c: Control) -> void:
 
 	# Stylized top-down wooden hull schematic
 	var hull := Rect2(24.0, 14.0, c.size.x - 48.0, c.size.y - 28.0)
-	c.draw_rect(hull, Color("5c3f2a"))
-	c.draw_rect(hull, Color("c49664"), false, 3.0)
+	c.draw_colored_polygon(Steel.chamfer(hull,24), Color("5c3f2a"))
+	Steel.weather_bevel(c,hull,24)
+	for i in 17:
+		c.draw_line(hull.position + Vector2(26+i*20,3),hull.position+Vector2(26+i*20,hull.size.y-3),Color("b88053"),1)
 
 	var names := ["1 · BOW", "2 · MIDSHIP", "3 · STERN"]
 	var slot_w := (hull.size.x - 40.0) / float(positions)
@@ -344,6 +469,38 @@ func _draw_gym_meter(c: Control) -> void:
 	var zmin := float(state.get("zone_min", 0.36))
 	var zmax := float(state.get("zone_max", 0.64))
 
+	if state.kind == "boxing":
+		c.draw_rect(Rect2(10, 4, 410 * cursor, 5), Steel.AMBER)
+		c.draw_rect(Rect2(10,17,410,128),Color("382d26"))
+		for i in 3:
+			c.draw_line(Vector2(10,45+i*30),Vector2(420,45+i*30),Color("8a5942"),3)
+		var incoming := int(state.get("move",0))
+		var windup := clampf((1.-cursor)*1.6,0,1)
+		var attack := 0 if incoming == 2 else roundi(11*windup)
+		var reaction := sin(PI*float(state.recovery))
+		var success: bool = state.reply == incoming
+		var lean := reaction*(30 if success and incoming==2 else -24)
+		var dip := reaction*16 if success and incoming==1 else 0.
+		var frame := roundi(11*reaction) if success and incoming==2 else roundi(2+2*sin(anim_t*4))
+		c.draw_texture_rect(Art.action_pose(actor,"boxing",frame,0),Rect2(116+lean,22+dip,94,124-dip),false)
+		if success and incoming==0:
+			c.draw_arc(Vector2(165+lean,75),36,-1.,1.,18,Color(Steel.AMBER,reaction),6)
+		if success and incoming==2:
+			windup -= reaction*1.1
+		elif not success:
+			c.draw_rect(Rect2(10,17,410,128),Color(.95,.12,.02,reaction*.32))
+		c.draw_set_transform(Vector2(301-windup*32,22),.16*windup if incoming==1 else 0.,Vector2(-1,1))
+		c.draw_texture_rect(Art.action_pose("Brawler","boxing",attack,0),Rect2(0,0,94,124),false)
+		c.draw_set_transform(Vector2.ZERO)
+		if incoming == 2:
+			c.draw_arc(Vector2(225,71),15,0,TAU,24,Steel.AMBER,2)
+		for i in 3:
+			var r := Rect2(10 + i * 139, 154, 132, 52)
+			c.draw_rect(r, Steel.INTERIOR)
+			c.draw_rect(r, Steel.AMBER if i < reps else Steel.METAL, false, 2)
+			_work_text(c, r.position + Vector2(0, 32), 132, ["1  BLOQUEIO", "2  ESQUIVA", "3  GOLPE"][i], 15, Steel.PALE)
+		_work_text(c, Vector2(10, 230), 410, "ACERTOS   %d / 3       •       SOFRIDOS   %d / 3" % [reps,state.hits], 16, Steel.AMBER)
+		return
 	var bar := Rect2(18.0, 12.0, c.size.x - 110.0, 24.0)
 	c.draw_rect(bar, Color("29221c"))
 	c.draw_rect(bar, Color("84735e"), false, 2.0)
@@ -355,38 +512,74 @@ func _draw_gym_meter(c: Control) -> void:
 	c.draw_string(ThemeDB.fallback_font, Vector2(bar.end.x + 14.0, bar.position.y + 18.0), "REPS %d/%d" % [reps, target_reps], HORIZONTAL_ALIGNMENT_LEFT, 85.0, 15, Color("ffe082"))
 
 
-func _draw_pool_meter(c: Control) -> void:
-	var score := int(state.get("score", 0))
-	var target_score := int(state.get("target_score", 2))
-	var stage := str(state.get("stage", "aim"))
-	var aim := float(state.get("aim", 0.0))
-	var target_aim := float(state.get("target_aim", 0.0))
-	var power := float(state.get("power", 0.15))
+var pull_start := Vector2.INF
 
-	var bar := Rect2(12, 14, c.size.x - 100, 20)
-	c.draw_colored_polygon(Steel.chamfer(bar.grow(3), 5), Steel.METAL)
-	c.draw_rect(bar, INK)
-	var aiming := stage == "aim"
-	var low := (target_aim + 1.0 - 0.23) * 0.5 if aiming else 0.42
-	var high := low + 0.23 if aiming else 1.0
-	var value := (aim + 1) * 0.5 if aiming else power
-	if stage == "roll":
-		value = float(state.roll_progress)
-		c.draw_rect(Rect2(bar.position, Vector2(bar.size.x * value, 20)), Steel.METAL)
-	else:
-		c.draw_rect(Rect2(bar.position.x + low * bar.size.x, 14, (high - low) * bar.size.x, 20), Color("387d5d"))
-		for i in 21:
-			var tick := bar.position + Vector2(i * bar.size.x / 20, 0)
-			c.draw_line(tick, tick + Vector2(0, 7 if i % 5 == 0 else 3), Steel.DIM)
-	var point := bar.position + Vector2(value * bar.size.x, 10)
-	c.draw_circle(point, 8, INK)
-	c.draw_circle(point, 6, Steel.PALE)
-	c.draw_circle(point - Vector2(2, 2), 2, Color.WHITE)
-	for i in target_score:
-		var ball := Vector2(bar.end.x + 25 + i * 28, 24)
-		c.draw_circle(ball, 12, INK)
-		c.draw_circle(ball, 10, Color("bf4934") if i < score else Steel.METAL)
-		c.draw_string(Steel.display_font(), ball + Vector2(-9, 4), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 18, 12, Steel.PALE)
+
+func cue_event(pressed: bool) -> String:
+	if not visible or state.get("kind") != "pool" or state.stage != "aim":
+		pull_start = Vector2.INF
+		return ""
+	var pointer := canvas.get_local_mouse_position()
+	if pressed:
+		pull_start = pointer if Rect2(Vector2.ZERO, canvas.size).has_point(pointer) else Vector2.INF
+	elif pull_start != Vector2.INF:
+		var pull := pull_start - pointer
+		pull_start = Vector2.INF
+		if pull.length() > 5:
+			return "cue:%d:%d" % [posmod(roundi(rad_to_deg(pull.angle()) * 10), 3600), mini(100, roundi(pull.length() / 1.5))]
+	return ""
+
+
+func _draw_pool_meter(c: Control) -> void:
+	var origin := Vector2(38, 17)
+	var scale_px := 1.2
+	var table := Rect2(origin, Vector2(400, 180) * scale_px)
+	c.draw_rect(table.grow(14), Color("452917"))
+	c.draw_rect(table.grow(9), Steel.AMBER, false, 2)
+	c.draw_rect(table, Color("195143"))
+	c.draw_rect(table, Color("256453"), false, 6)
+	for x in [0, 200, 400]:
+		for y in [0, 180]:
+			var pocket := origin + Vector2(x, y) * scale_px
+			c.draw_circle(pocket, 16, Color("ae8450"))
+			c.draw_circle(pocket, 14, Color("100f0d"))
+	var balls: Array = state.balls
+	var cue := Vector2.ZERO if balls[0].is_empty() else Vector2(balls[0][0], balls[0][1])
+	var direction := Vector2.RIGHT.rotated(deg_to_rad(float(state.angle)))
+	var power := float(state.power)
+	if pull_start != Vector2.INF:
+		var pull := pull_start - c.get_local_mouse_position()
+		direction = pull.normalized()
+		power = minf(1, pull.length() / 150)
+	if state.stage == "aim":
+		var point := cue
+		for i in 450:
+			point += direction
+			var hit := false
+			for j in range(1,balls.size()):
+				if not balls[j].is_empty() and point.distance_to(Vector2(balls[j][0],balls[j][1])) <= 16:
+					hit = true
+					break
+			if hit or not Rect2(8, 8, 384, 164).has_point(point):
+				break
+		c.draw_dashed_line(origin + cue * scale_px, origin + point * scale_px, Steel.PALE, 1.8, 6)
+		c.draw_circle(origin + point * scale_px, 9.6, Steel.PALE, false, 1.3)
+		var tip := origin + cue * scale_px - direction * (14 + power * 30)
+		c.draw_line(tip, tip - direction * 46, Color("edb665"), 5)
+	var colors := ["fffde8","d93521","216eae","e4a126","7c4791","1c2623"]
+	for i in balls.size():
+		if balls[i].is_empty():
+			continue
+		var b := Vector2(balls[i][0],balls[i][1])
+		var center: Vector2 = origin + b * scale_px
+		c.draw_circle(center + Vector2(1, 3), 11, Color("10110e90"))
+		c.draw_circle(center, 9.6, Color(colors[i]))
+		if i:
+			c.draw_circle(center,6,Color("fff6db"))
+			_work_text(c,center+Vector2(-6,4),12,str(i),11,INK)
+		c.draw_circle(center - Vector2(3, 3), 3, Color("ffffff99"))
+	c.draw_rect(Rect2(38, 257, 480, 8), Steel.INTERIOR)
+	c.draw_rect(Rect2(38, 257, 480 * power, 8), Steel.AMBER)
 
 
 func _draw_cafeteria_bar(c: Control) -> void:
@@ -403,31 +596,33 @@ func _draw_cafeteria_bar(c: Control) -> void:
 
 
 func _draw_library_bar(c: Control) -> void:
-	var topics: Array = state.get("topics", ["Blueprints", "Locksmithing", "Tunneling"])
-	var target := int(state.get("target", 1))
-	var step := int(state.get("step", 0))
-	var total := int(state.get("total", 3))
-	var font := ThemeDB.fallback_font
-
-	# Chapter progress pips on top
-	for i in total:
-		var pr := Rect2(14.0 + float(i) * 44.0, 10.0, 36.0, 10.0)
-		c.draw_rect(pr, Color("64f1d2") if i < step else Color("30281f"))
-		c.draw_rect(pr, Color("826d51"), false, 1.4)
-	c.draw_string(font, Vector2(156.0, 20.0), "CHAPTER %d/%d  ·  REWARD: +8 INT" % [step, total], HORIZONTAL_ALIGNMENT_LEFT, 260.0, 12, Color("8ef5de"))
-
-	var btn_w := (c.size.x - 40.0) / 3.0
+	_work_text(c,Vector2(10,20),410,"MEMORIZA O TRAÇADO" if state.preview else "RECONSTRÓI A PLANTA    /    +8 INT",15,Steel.PALE)
 	for i in 3:
-		var num := i + 1
-		var r := Rect2(12.0 + float(i) * (btn_w + 8.0), 34.0, btn_w, 56.0)
-		var is_target := num == target
-		var bg := Color("56402a") if is_target else Color("2c2620")
-		var bd := Color("64f1d2") if is_target else Color("6e5945")
-		c.draw_rect(r, bg)
-		c.draw_rect(r, bd, false, 2.4 if is_target else 1.5)
-		var tname: String = str(topics[i]) if i < topics.size() else ("Topic %d" % num)
-		c.draw_string(font, Vector2(r.position.x + 10.0, r.position.y + 24.0), "[%d] MANUAL" % num, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 16.0, 11, Color("ffe082") if is_target else Color("ad977a"))
-		c.draw_string(font, Vector2(r.position.x + 10.0, r.position.y + 44.0), tname, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 16.0, 13, Color("ffffff") if is_target else Color("d7c7ae"))
+		var x := 12+i*138
+		var solved: Array = state.solved
+		var r := Rect2(x,104,130,120)
+		var lit: bool = state.target == i+1
+		c.draw_rect(r,Color("326679") if lit else Color("203941"))
+		c.draw_rect(r,Steel.AMBER if lit or shop_slot()==i else Steel.METAL,false,3)
+		_plan_piece(c, Vector2(x,111), i+1)
+		_work_text(c,Vector2(x,208),130,"%d   %s" % [i+1,state.topics[i]],14,Steel.PALE)
+		c.draw_rect(Rect2(x,30,130,65),Color("294856") if i<solved.size() else Steel.INTERIOR)
+		if i<solved.size():
+			_plan_piece(c,Vector2(x,30),int(solved[i]))
+		else:
+			_work_text(c,Vector2(x,69),130,"%02d" % (i+1),19,Steel.DIM)
+
+
+func _plan_piece(c: Control, p: Vector2, part: int) -> void:
+	for i in 12:
+		c.draw_line(p+Vector2(10*i+10,5),p+Vector2(10*i+10,60),Color("ffffff16"))
+	var y := 10.+22*(part-1)
+	for j in 3:
+		c.draw_rect(Rect2(p+Vector2(29+j*24,35 if part==1 else 10),Vector2(20,19)),Steel.PALE,false,1)
+	var path := PackedVector2Array()
+	for v in [Vector2(0,32),Vector2(20,32),Vector2(20,y),Vector2(110,y),Vector2(110,32),Vector2(130,32)]:
+		path.append(p+v)
+	c.draw_polyline(path,Steel.AMBER,3)
 
 
 func _draw_power_bar(c: Control) -> void:

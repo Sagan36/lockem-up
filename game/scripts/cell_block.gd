@@ -87,7 +87,8 @@ func _ready() -> void:
 		minigame_overlay.icons = block.assets.items
 		for player_kind in ["Navigator", "Smuggler"]:
 			prison_hud.portraits[player_kind] = block.assets.characters[player_kind]["front"][0]
-		prison_hud.configure_map(block.layout, block.raw_doors)
+		lobby.portraits = prison_hud.portraits
+		prison_hud.configure_map(block.layout, block.raw_doors, block.flow.signs)
 		lobby.show_form()
 	else:
 		lobby.show_form("The Cell Block map could not load.")
@@ -175,6 +176,9 @@ func _exit_tree() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		var cue := minigame_overlay.cue_event(event.pressed)
+		if cue != "" and not role.is_empty():
+			controls.taps[role].append(cue)
 		if not event.pressed:
 			controls.work_pointer(role, false)
 		elif not role.is_empty() and minigame_overlay.visible:
@@ -271,6 +275,7 @@ func apply_view(next: Dictionary) -> void:
 		camera.reset_smoothing()
 		sfx.reset_steps()
 	if minigame_overlay:
+		minigame_overlay.actor = role
 		minigame_overlay.apply_state(next.get("minigame", {}) if cur_mode == "play" else {})
 		if minigame_overlay.state.get("kind") != "job":
 			controls.work_pointer(role, false)
@@ -350,7 +355,7 @@ func update_hud() -> void:
 		role.to_upper(), PHASE_NAMES.get(phase, phase.to_upper()), remaining, ACCESS_NAMES.get(access_state, access_state.to_upper())
 	]
 	player_role.modulate = Color("95dcc9") if navigator else Color("fac590")
-	bindings.text = "WASD Move · E Use/Talk/Pick/Dig · G Drop/Pass/Close · T Cover · Q Crouch · C Signals · Esc Pause"
+	bindings.text = "WASD Mover · E Usar · G Largar/Passar/Sair · T Cobrir · Q Agachar · C Sinais · F3 Ajuda · Esc Pausa"
 	if navigator:
 		bindings.text += " · M Tattoo · F Patrol Read"
 	var contact_parts := PackedStringArray()
@@ -478,7 +483,7 @@ func update_hud() -> void:
 		hints.append(rec_txt)
 		action_hints.append(rec_txt)
 	if hud.signal_menu:
-		var sig_txt := "Send 1 △   2 ○   3 □   4 NOW"
+		var sig_txt := "Tubagem · 1 Agora   2 Espera   3 Guarda" if hud.get("pipe_connected", false) else "Enviar 1 △   2 ○   3 □   4 Agora"
 		hints.append(sig_txt)
 		action_hints.append(sig_txt)
 	elif not hud.feedback.is_empty():
@@ -520,6 +525,26 @@ func request_restart() -> void:
 	controls.menu = "restart"
 
 
+func _menu_header(parent: Control, heading: String, summary: String) -> void:
+	var band := HBoxContainer.new()
+	band.alignment = BoxContainer.ALIGNMENT_CENTER
+	band.add_theme_constant_override("separation", 20)
+	parent.add_child(band)
+	for text in ["///", heading, "///"]:
+		var stamp := Label.new()
+		stamp.text = text
+		stamp.modulate = Steel.AMBER if text == "///" else Steel.PALE
+		stamp.add_theme_font_size_override("font_size", 15)
+		band.add_child(stamp)
+	var detail := Label.new()
+	detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	detail.modulate = Steel.DIM
+	detail.text = summary
+	detail.add_theme_font_size_override("font_size", 13)
+	parent.add_child(detail)
+	parent.add_child(HSeparator.new())
+
+
 func _build_pause_overlay() -> void:
 	pause_overlay = ColorRect.new()
 	pause_overlay.color = Color("18100bd0")
@@ -533,7 +558,7 @@ func _build_pause_overlay() -> void:
 	var card := PanelContainer.new()
 	var style := Steel.panel(Steel.INTERIOR, Steel.EDGE, 26)
 	card.add_theme_stylebox_override("panel", style)
-	card.custom_minimum_size = Vector2(360.0, 0.0)
+	card.custom_minimum_size = Vector2(440.0, 0.0)
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
@@ -541,6 +566,7 @@ func _build_pause_overlay() -> void:
 	card.add_child(vbox)
 
 	var title := Label.new()
+	_menu_header(vbox, "BLOCK A   /   CONTROL", "WASD   Move      E   Interact      G   Pass      C   Signal")
 	title.text = "GAME PAUSED"
 	title.add_theme_font_size_override("font_size", 26)
 	title.modulate = Color("f2ebd9")
@@ -549,6 +575,8 @@ func _build_pause_overlay() -> void:
 
 	var resume_btn := Button.new()
 	resume_btn.text = "Resume (Esc)"
+	resume_btn.add_theme_stylebox_override("normal", Steel.panel(Steel.AMBER, Steel.EDGE, 7))
+	resume_btn.add_theme_color_override("font_color", Steel.INK)
 	resume_btn.custom_minimum_size = Vector2(240.0, 38.0)
 	resume_btn.pressed.connect(func(): controls.menu = "play")
 	vbox.add_child(resume_btn)
@@ -596,6 +624,7 @@ func _build_victory_overlay() -> void:
 	card.add_child(vbox)
 
 	var title := Label.new()
+	_menu_header(vbox, "RELEASE RECORD", "NAVIGATOR     +     SMUGGLER")
 	title.text = "ESCAPED TOGETHER!"
 	title.add_theme_font_size_override("font_size", 32)
 	title.modulate = Steel.AMBER

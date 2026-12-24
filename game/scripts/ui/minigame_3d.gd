@@ -449,17 +449,14 @@ func _animate_pool(_delta: float) -> void:
 
 
 func _animate_gym(delta: float) -> void:
-	var reps := int(state.get("reps", 0))
 	var cursor := float(state.get("cursor", 0.5))
 	var last_res := str(state.get("last_result", ""))
 	var pulse := bool(state.get("pulse", false))
 
-	var target_y := 1.05 + float(reps) * 0.12 + sin(cursor * PI) * 0.16
+	var target_y := 0.96 + cursor * 0.66
 	if pulse and last_res == "lift":
-		target_y += 0.24
 		accent_light.light_color = Color("6ef5b8")
 	elif pulse and last_res == "miss":
-		target_y = 0.96
 		accent_light.light_color = Color("ff664d")
 	else:
 		accent_light.light_color = Color("ffcf80")

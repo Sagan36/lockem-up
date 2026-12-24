@@ -133,6 +133,7 @@ func run() -> void:
 	navigator.lobby.submit(false)
 	await until(func(): return navigator.room_code.length() == 6, "Create online Cell Block room")
 	smuggler.lobby.address.text = url
+	check(navigator.lobby.invite == navigator.room_code, "Full invitation code displayed")
 	smuggler.lobby.code.text = navigator.room_code
 	smuggler.lobby.submit(true)
 	await until(func(): return not navigator.role.is_empty() and not smuggler.role.is_empty(), "Both clients join")
@@ -308,6 +309,15 @@ func run() -> void:
 	check(navigator.view.sector == "courtyard" and smuggler.view.sector == "corridor", "Clients have independent sectors")
 	check(navigator.camera.position.y > smuggler.camera.position.y + 32.0, "2D cameras follow their own players")
 
+	check(navigator.view.map_version == 11, "Client uses the new map")
+	check(navigator.view.routine.phase == "roll_call", "Opening does not consume work time")
+	await walk(navigator, KEY_D, func(): return float(navigator.view.position[0]) >= 20.25, "Reach work board")
+	await tap(navigator, KEY_E)
+	await until(func(): return navigator.view.minigame.get("kind") == "choice", "Choose a shift")
+	await tap(navigator, KEY_1)
+	await until(func(): return navigator.view.routine.shift == "mining", "Mining shift confirmed")
+	check(smuggler.view.routine.shift == "", "Partner retains independent assignment")
+
 	debug_key.keycode = KEY_O
 	navigator._input(debug_key)
 	await until(func(): return navigator.view.get("doors_override", false) and smuggler.view.get("doors_override", false),
@@ -322,6 +332,10 @@ func run() -> void:
 	check(navigator.block.inmate_grilles[0].visible, "Inmate grilles restored")
 	smuggler.leave_room()
 	await until(func(): return navigator.role.is_empty() and navigator.lobby.visible, "Partner leaves and the room closes")
+	navigator.queue_free()
+	smuggler.queue_free()
+	await process_frame
+	await process_frame
 	if not failed:
 		print("PASS Level 1 3-Act flow / lockpick / NPC dialogue / wire pass-through / 3-symbol panel / synchronized gate Y")
 		quit(0)

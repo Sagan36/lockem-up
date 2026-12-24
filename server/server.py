@@ -14,9 +14,11 @@ from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 if __package__:
+    from .sim import billiards
     from .cell_block import GAME as CELL_BLOCK_GAME, CellBlockSession
     from .session import HZ, NAV, ROOM, SIGNALS, SMUG, VOICE_RANGE, Session
 else:
+    from sim import billiards
     from cell_block import GAME as CELL_BLOCK_GAME, CellBlockSession
     from session import HZ, NAV, ROOM, SIGNALS, SMUG, VOICE_RANGE, Session
 
@@ -27,7 +29,7 @@ INVITE_TIMEOUT = 600
 IDLE_TIMEOUT = 900
 SEND_TIMEOUT = 3
 HELD = ("left", "right", "up", "down", "crouch", "use", "focus")
-PRESSED = ("map", "signal", "use", "drop", "cover", "repair", "cycle_slot", "slot_5", "slot_6", "toggle_guards", "toggle_doors", *SIGNALS)
+PRESSED = ("assist", "map", "signal", "use", "drop", "cover", "repair", "cycle_slot", "slot_5", "slot_6", "toggle_guards", "toggle_doors", *SIGNALS)
 PCM = struct.Struct("<320h")  # 20 ms of signed mono PCM at 16 kHz.
 SILENCE_RMS = 0.003 * 32767  # Same threshold as the microphone in voice.gd.
 
@@ -62,7 +64,7 @@ class Controls:
         if (data.get("type") != "input" or not isinstance(held, list)
                 or not isinstance(presses, list) or len(held) > 16 or len(presses) > 16
                 or any(key not in HELD for key in held)
-                or any(key not in PRESSED for key in presses)):
+                or any(key not in PRESSED and not billiards.shot(key) for key in presses)):
             raise ValueError("Invalid input")
         self.held = held
         self.presses.extend(presses)

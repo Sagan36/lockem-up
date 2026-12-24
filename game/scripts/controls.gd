@@ -10,7 +10,7 @@ const LAYOUT := {
 		KEY_A: "left", KEY_D: "right", KEY_W: "up", KEY_S: "down",
 		KEY_CTRL: "crouch", KEY_Q: "crouch", KEY_V: "noise", KEY_E: "use",
 		KEY_F: "focus", KEY_G: "drop", KEY_T: "cover", KEY_H: "repair",
-		KEY_C: "signal", KEY_M: "map", KEY_TAB: "cycle_slot",
+		KEY_F3: "assist", KEY_C: "signal", KEY_M: "map", KEY_TAB: "cycle_slot",
 		KEY_1: "Triangle", KEY_2: "Circle", KEY_3: "Square", KEY_4: "NOW",
 		KEY_5: "slot_5", KEY_6: "slot_6",
 	},

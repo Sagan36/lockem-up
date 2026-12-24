@@ -22,7 +22,7 @@ if __package__:
         VitalsSystem,
         load_catalog,
     )
-    from .sim import work
+    from .sim import work, routine, services, foundations, billiards, prison_life
     from .sim.catalog import item_spec
     from .sim.inventory import MAX_POCKET_ITEMS
     from .sim.vitals import (
@@ -52,7 +52,7 @@ else:
         VitalsSystem,
         load_catalog,
     )
-    from sim import work
+    from sim import work, routine, services, foundations, billiards, prison_life
     from sim.catalog import item_spec
     from sim.inventory import MAX_POCKET_ITEMS
     from sim.vitals import (
@@ -84,17 +84,10 @@ SIGHT_RANGE = 10.0
 OPAQUE_TILES = "#XFU "
 SOLID_TILES = OPAQUE_TILES + "|=PTKLOQ~"
 
-ROUTINE_PHASES = (
-    ("free_time", 240),
-    ("meal_call", 60),
-    ("meal_time", 90),
-    ("afternoon", 300),
-    ("night_call", 90),
-    ("lockdown", 120),
-)
-CALLS = ("meal_call", "night_call")
-MESS_SEATS = {NAV: (16.5, 33.5), SMUG: (19.5, 33.5)}
-MEAL_START = sum(duration for _, duration in ROUTINE_PHASES[:2])
+ROUTINE_PHASES = routine.PHASES
+CALLS = routine.CALLS
+
+MEAL_START = sum(duration for _, duration in ROUTINE_PHASES[:3])
 ROUTINE_CYCLE_TICKS = sum(int(duration * HZ) for _, duration in ROUTINE_PHASES)
 FOCUS_READY_TICKS = int(0.6 * HZ)
 FRISK_TICKS = int(1.4 * HZ)
@@ -353,6 +346,20 @@ def validate_map(data):
     if not rows or not rows[0] or any(len(row) != len(rows[0]) for row in rows):
         raise ValueError("Invalid prison map dimensions")
     tiles = {(x, z): mark for z, row in enumerate(rows) for x, mark in enumerate(row)}
+    for group in ("seats", "queue"):
+        points = data.get("flow", {}).get(group, {})
+        if set(points) != set(ROLES) or len(set(map(tuple, points.values()))) != len(ROLES):
+            raise ValueError(f"Invalid {group} layout")
+        for point in points.values():
+            if tiles.get(tuple(map(math.floor, point))) not in ({"f"} if group == "seats" else {"c", "y"}):
+                raise ValueError(f"Invalid {group} destination")
+    fixtures = data["flow"].get("fixtures", [])
+    occupied = {(x, z) for x, z, _ in fixtures}
+    if len(occupied) != len(fixtures) or any(tiles.get(cell) != "X" for cell in occupied):
+        raise ValueError("Furniture needs a unique solid footprint")
+    for x, z, _, direction, category in data["flow"].get("signs", []):
+        if tiles.get((int(x), int(z)), "#") in SOLID_TILES or direction not in range(4) or category not in range(3):
+            raise ValueError(f"Invalid floor sign at {x},{z}")
     used = set(tiles.values())
     doors = data["doors"]
     declared = [mark for sector in data["sectors"].values() for mark in sector["tiles"]]
@@ -414,6 +421,12 @@ def validate_map(data):
         opened = reachable(start, blocked | (set(doors) - {data["starting_doors"][role]}))
         if any(tiles[cell] != "." for cell in closed) or not any(tiles[cell] == ":" for cell in opened):
             raise ValueError(f"Starting door does not connect the cell and gallery for {role}")
+    lower = data.get("tunnel", {}).get("lower_entry")
+    if lower:
+        mine = reachable(floor_cell(lower), blocked)
+        if mine & connected or floor_cell(data["tunnel"]["lower_exit"]) not in mine:
+            raise ValueError("Invalid underground route or surface bypass")
+        connected.update(mine)
     for sector_id, sector in data["sectors"].items():
         anchor = sector["anchor"]
         cell = floor_cell(anchor)
@@ -605,6 +618,8 @@ class CellBlockSession:
         self._map_data = load_map()
         self.layout = self._map_data["layout"]
         self.map_version = self._map_data["version"]
+        self.seats = {r: tuple(self._map_data["flow"]["seats"][r]) for r in ROLES}
+        self.queue = {r: tuple(self._map_data["flow"]["queue"][r]) for r in ROLES}
         self.spawns = {role: tuple(self._map_data["spawns"][role]) for role in ROLES}
         self.starting_doors = self._map_data["starting_doors"]
         self.prisoners = self._map_data["prisoners"]
@@ -627,6 +642,9 @@ class CellBlockSession:
             "required_item": str(tunnel_spec["required_item"]),
             "stages": int(tunnel_spec.get("stages", 3)),
         } if tunnel_spec else None
+        self.lower = {k: tuple(tunnel_spec[k]) for k in ("lower_entry", "lower_exit", "chute")}
+        self.blocks = [(x,z) for z,row in enumerate(self.layout) for x,tile in enumerate(row)
+                       if tile in foundations.BLOCKS]
         boat_spec = self._map_data.get("boat")
         self.boat = {
             "hull_station": tuple(float(v) for v in boat_spec["hull_station"]),
@@ -751,6 +769,10 @@ class CellBlockSession:
         self.strength_ticks = {role: 0 for role in ROLES}
         self.tray_cover_ticks = {role: 0 for role in ROLES}
         self.favors = {role: 0 for role in ROLES}
+        self.assist = dict.fromkeys(ROLES, False)
+        self.wet_until = dict.fromkeys(ROLES, 0)
+        self.footprints = deque(maxlen=32)
+        self.swing_until = dict.fromkeys(ROLES, 0)
         self.pool_cd = {role: 0 for role in ROLES}
         self.speaking = {role: False for role in ROLES}
         self.voice_noise_cd = {role: 0 for role in ROLES}
@@ -781,6 +803,31 @@ class CellBlockSession:
         self.schedule = ""
         self.sleeping = set()
         self.escort_paths = {}
+        self.attended = set()
+        self.follow = set()
+        self.absent = set()
+        self.follow_hold = dict.fromkeys(ROLES, 0)
+        self.arrival_ticks = 0
+        self.shift = dict.fromkeys(ROLES, "")
+        self.permits = dict.fromkeys(ROLES, 0)
+        self.rest_training = dict.fromkeys(ROLES, 0)
+        self.slow_until = 0
+        self.emergency_until = 0
+        self.life = prison_life.PrisonLife(ROLES, HZ)
+        self.alert_until = {}
+        self.impound = {r: [] for r in ROLES}
+        self.clues = {r: set() for r in ROLES}
+        self.linen = dict.fromkeys(ROLES, 0)
+        self.hatch = []
+        self.signal_until = dict.fromkeys(ROLES, 0)
+        self.pipe_message = dict.fromkeys(ROLES, "")
+        self.soil = dict.fromkeys(ROLES, 0)
+        self.dig_target = {}
+        self.training_assist = set()
+        self.occupied_doors = set()
+        self.last_open = set(self.open_doors)
+        self.logbook = []
+        self.items["service_key"]["state"] = "cabinet"
         self.escorts = {}
         self.guards = [Guard(spec) for spec in data.get("guards", ())]
         self.stashes = {}
@@ -834,16 +881,25 @@ class CellBlockSession:
     def tile_at(self, position):
         return self.tile(*(math.floor(value) for value in position))
 
+    def delivery(self):
+        phase, left = self.routine_state()
+        return (phase == "free_time" and 60 < left <= 135) or (phase == "afternoon" and 50 < left <= 170)
+
     def effective_doors(self):
         if self.doors_override:
             return {door["id"] for door in self.doors.values()}
-        if self.schedule in CALLS:
-            return self.open_doors | {self.doors[m]["id"] for m in "nsABYhMD"}
-        if self.schedule == "meal_time":
-            return self.open_doors - {"mess_entry", "maintenance_door"}
-        if self.schedule == "lockdown":
-            return self.open_doors - set("nsABY") - {"dorm_entry"}
-        return self.open_doors
+        return routine.access(self.open_doors, self.schedule, self.delivery(),
+                              self.ticks < self.emergency_until) | self.occupied_doors | self.attended
+
+    def _hold_thresholds(self):
+        self.occupied_doors.clear()
+        for entity in (*self.players.values(), *self.guards, *self.npcs):
+            for x in {math.floor(entity.x - RADIUS), math.floor(entity.x + RADIUS)}:
+                for z in {math.floor(entity.z - RADIUS), math.floor(entity.z + RADIUS)}:
+                    tile = self.tile(x, z)
+                    if tile in self.doors and self.doors[tile]["id"] in self.last_open:
+                        self.occupied_doors.add(self.doors[tile]["id"])
+        self.last_open = self.effective_doors()
 
     def closed(self, tile):
         return tile in self.doors and self.doors[tile]["id"] not in self.effective_doors()
@@ -852,6 +908,8 @@ class CellBlockSession:
         for row in range(math.floor(z - RADIUS), math.floor(z + RADIUS) + 1):
             for column in range(math.floor(x - RADIUS), math.floor(x + RADIUS) + 1):
                 tile = self.tile(column, row)
+                if tile in foundations.BLOCKS and (column,row) not in self.underground_sys.dug_tiles:
+                    return False
                 if tile == "=" and self.doors_override:
                     continue
                 if tile in SOLID_TILES or self.closed(tile):
@@ -900,23 +958,19 @@ class CellBlockSession:
     # --- Routine & Social Stealth ---
 
     def routine_state(self):
-        if not self.reunited:
-            return ROUTINE_PHASES[0]
-        offset = (self.ticks - self.day_start) % ROUTINE_CYCLE_TICKS
-        for name, duration in ROUTINE_PHASES:
-            span = int(duration * HZ)
-            if offset < span:
-                return name, (span - offset) / HZ
-            offset -= span
-        return ROUTINE_PHASES[0][0], ROUTINE_PHASES[0][1]
+        return routine.state(self.ticks - self.day_start, HZ)[:2] if self.reunited else ("free_time", 210)
 
     def prison_clock(self):
-        phase, left = self.routine_state()
-        hours = (8, 12, 13, 14.5, 19.5, 21, 32)
-        for i, (name, length) in enumerate(ROUTINE_PHASES):
-            if name == phase:
-                minutes = int(60 * (hours[i] + (hours[i+1] - hours[i]) * (1 - left / length)))
-                return f"{minutes // 60 % 24:02d}:{minutes % 60:02d}"
+        return routine.state(self.ticks - self.day_start, HZ)[2] if self.reunited else "06:55"
+
+    def sector_of(self, role):
+        return self.sectors.get(self.tile_at(self.players[role].pos), "cell_block")
+
+    def pipe_connected(self):
+        return self.reunited and all(self.sector_of(r) in ("underground", "cell_block", "maintenance") for r in ROLES)
+
+    def underground(self, role):
+        return self.sector_of(role) == "underground"
 
     def add_personal_heat(self, role, delta):
         self.vitals_sys.add_personal_heat(role, delta)
@@ -945,6 +999,12 @@ class CellBlockSession:
         pos = self.players[role].pos
         in_cell = self.tile_at(pos) == "."
         sector = self.sectors.get(self.tile_at(pos), "cell_block")
+        if self.doors_override or phase in CALLS or sector == "underground":
+            return "allowed"
+        if role in self.absent or self.alert_until.get(sector, 0) > self.ticks:
+            return "restricted"
+        if self.reunited and sector in ("security", "director") and self.permits[role] <= self.ticks and not self.has_item(role, "service_key"):
+            return "restricted"
         if not self.reunited and sector == "cell_block":
             # Lockdown sweep: only the cells are safe until both players unbolt the gate.
             return "allowed" if in_cell else "restricted"
@@ -1084,6 +1144,8 @@ class CellBlockSession:
                     or access in ("restricted", "tolerated")
                 )
                 if suspicious:
+                    cause = "projetor" if cam.kind == "spotlight" else ("acesso irregular" if access != "allowed" else "contrabando")
+                    self.life.warn(self,role,cam.name,cam.pos,cause)
                     spotted = role
                     break
 
@@ -1108,7 +1170,7 @@ class CellBlockSession:
         return self.inv_sys.concealed_item_id(role)
 
     def has_visible_contraband(self, role):
-        return self.inv_sys.has_visible_contraband(role)
+        return self.inv_sys.has_visible_contraband(role) and self.linen[role] <= self.ticks
 
     def has_frisk_contraband(self, role):
         return self.inv_sys.has_frisk_contraband(role)
@@ -1291,7 +1353,7 @@ class CellBlockSession:
     def _find_path(self, start_cell, goal_cell):
         if start_cell == goal_cell:
             return []
-        key = (start_cell, goal_cell)
+        key = (start_cell, goal_cell, frozenset(self.effective_doors()))
         if key in self._path_cache:
             return list(self._path_cache[key])
         queue = deque([start_cell])
@@ -1306,7 +1368,7 @@ class CellBlockSession:
                 tile = self.tile(nx, nz)
                 if tile in SOLID_TILES:
                     continue
-                if tile in self.doors and self.doors[tile]["access"] != "passage":
+                if self.closed(tile):
                     continue
                 came_from[(nx, nz)] = (cx, cz)
                 queue.append((nx, nz))
@@ -1322,7 +1384,7 @@ class CellBlockSession:
         self._path_cache[key] = tuple(path)
         return path
 
-    def _guard_route(self, start, target):
+    def _guard_route(self, start, target, escorted=False):
         """Return (cell centres to walk through, whether the target itself is reachable).
 
         Guards use every door that is currently open. If the target cannot be
@@ -1333,6 +1395,7 @@ class CellBlockSession:
                               start[1] + (target[1] - start[1]) * i / steps)
                for i in range(1, steps + 1)):
             return [], True
+        supervised = routine.access(self.open_doors, "meal_call", False, False) if escorted else set()
         start_cell = tuple(math.floor(v) for v in start)
         goal_cell = tuple(math.floor(v) for v in target)
         came_from = {start_cell: None}
@@ -1350,7 +1413,8 @@ class CellBlockSession:
             for neighbor in ((cx - 1, cz), (cx + 1, cz), (cx, cz - 1), (cx, cz + 1)):
                 tile = self.tile(*neighbor)
                 passable = tile not in SOLID_TILES or (tile == "=" and self.doors_override)
-                if neighbor not in came_from and passable and not self.closed(tile):
+                if neighbor not in came_from and passable and (
+                        not self.closed(tile) or self.doors[tile]["id"] in supervised):
                     came_from[neighbor] = cell
                     queue.append(neighbor)
         path = []
@@ -1422,16 +1486,24 @@ class CellBlockSession:
 
             night = phase in ("night_call", "lockdown")
             target = npc.home if night else npc.yard
-            if phase in ("meal_call", "meal_time"):
+            if phase == "meal_call":
+                target = self.life.queue_target(self, npc)
+            elif phase == "meal_time":
                 target = npc.canteen
             elif phase == "afternoon":
                 target = npc.afternoon
             goal_cell = (math.floor(target[0]), math.floor(target[1]))
             cur_cell = (math.floor(npc.x), math.floor(npc.z))
-            if npc.goal_cell != goal_cell:
+            if npc.goal_cell != goal_cell or (npc.path and self.closed(self.tile_at(npc.path[0]))):
                 npc.goal_cell = goal_cell
                 npc.path = self._find_path(cur_cell, goal_cell)
 
+            if not npc.path and cur_cell != goal_cell:
+                npc.state = "idle"
+                npc.dir_x = npc.dir_z = 0.
+                if self.ticks % HZ == npc.index % HZ:
+                    npc.goal_cell = None
+                continue
             if npc.path:
                 wx, wz = npc.path[0]
                 dx, dz = wx - npc.x, wz - npc.z
@@ -1457,8 +1529,12 @@ class CellBlockSession:
                 else:
                     if night:
                         npc.state = "sleeping"
+                    elif phase == "meal_call":
+                        npc.state = "waiting"
                     elif phase == "meal_time":
                         npc.state = "eating"
+                    elif phase == "afternoon" and npc.id in prison_life.DUTIES:
+                        npc.state = prison_life.DUTIES[npc.id]
                     elif npc.archetype == "athlete":
                         npc.state = "working_out"
                         npc.dir_x, npc.dir_z = 0.0, 1.0
@@ -1509,7 +1585,7 @@ class CellBlockSession:
                 self.players[role].feedback = feedback
 
     def _lockpick_tolerance(self, role):
-        return self.vitals_sys.lockpick_tolerance(role)
+        return self.vitals_sys.lockpick_tolerance(role) + (.05 if self.assist[role] else 0)
 
     def _attempt_lockpick_pin(self, role, mg):
         idx = mg["pin"]
@@ -1543,6 +1619,28 @@ class CellBlockSession:
             mg["feedback"] = "Slip! Too loud — hold E and release in the green zone"
             self.emit_noise(mg["noise_pos"] or self.players[role].pos, 4.8, "lockpick_slip", maskable=True)
 
+    def _pump(self, role, mg, inputs):
+        other = SMUG if role == NAV else NAV
+        if (not self.near_boat_test(role) or not self.near_boat_hull(other)
+                or (self.minigames[other] or {}).get("kind") != "boat_hull"
+                or self.boat_slot != self.boat_target_slot):
+            self.cancel_minigame(role, "Reposicionem a prancha e repitam o teste")
+            return
+        mg["braced"] = "use" in inputs.get(other, {}).get("held", ())
+        pumping = "use" in inputs.get(role, {}).get("held", ())
+        mg["pressure"] = max(0., mg["pressure"] + (.48 if pumping else -.28) / HZ)
+        if mg["pressure"] >= 1:
+            self.emit_noise(self.boat["test_station"], 6, "boat_test", maskable=True)
+            mg.update(pressure=.1, sealed=0)
+        stable = mg["braced"] and .42 <= mg["pressure"] <= .76
+        mg["sealed"] = max(0, mg["sealed"] + (1 if stable else -1))
+        if mg["sealed"] >= HZ * 2:
+            self.boat_repaired = True
+            self.boat_test_result = "ok"
+            self.push_event("Boat repaired! Board together at the dock!", "good")
+            for r in ROLES:
+                self.cancel_minigame(r, "Boat repaired! Both players press E at the boat to board and escape!")
+
     def update_minigames(self, inputs):
         for role in ROLES:
             mg = self.minigames[role]
@@ -1573,6 +1671,8 @@ class CellBlockSession:
                         mg["vel_dir"] = 1
                     target = mg["targets"][mg["pin"]]
                     mg["sweet"] = abs(mg["height"] - target) <= self._lockpick_tolerance(role)
+            elif mg["kind"] == "boat_pressure":
+                self._pump(role, mg, inputs)
             elif mg["kind"] == "boat_hull":
                 if self.boat_repaired or not self.near_boat_hull(role):
                     self.cancel_minigame(role)
@@ -1580,16 +1680,19 @@ class CellBlockSession:
                 mg["selected"] = self.boat_slot
                 mg["last_test"] = self.boat_test_result
             elif mg["kind"] == "gym":
-                speed = 1.05 + mg["reps"] * 0.24
-                mg["cursor"] += mg["vel_dir"] * speed / HZ
-                if mg["cursor"] >= 1.0:
-                    mg["cursor"] = 1.0
-                    mg["vel_dir"] = -1
-                elif mg["cursor"] <= 0.0:
-                    mg["cursor"] = 0.0
-                    mg["vel_dir"] = 1
-                if mg["pulse_ticks"] > 0:
+                if mg["station_id"] == "boxing":
+                    if mg.get("recovery", 0):
+                        mg["recovery"] -= 1
+                        if not mg["recovery"]:
+                            self._boxing_move(role, mg)
+                        continue
                     mg["pulse_ticks"] -= 1
+                    if mg["pulse_ticks"] <= 0:
+                        self._boxing_reply(role, mg, -1)
+                    mg["cursor"] = mg["pulse_ticks"] / mg["duration"]
+                else:
+                    mg["cursor"] = max(0, min(1, mg["cursor"] + (.65 if "use" in held else -.52) / HZ))
+                    mg["pulse_ticks"] = max(0, mg["pulse_ticks"] - 1)
             elif mg["kind"] == "library":
                 mg["preview"] = max(0, mg["preview"] - 1)
                 if mg["pulse_ticks"] > 0:
@@ -1601,48 +1704,49 @@ class CellBlockSession:
                 if mg["spark_ticks"] > 0:
                     mg["spark_ticks"] -= 1
             elif mg["kind"] == "pool":
-                if mg["stage"] == "aim":
-                    mg["aim"] += mg["aim_dir"] * 1.15 / HZ
-                    if mg["aim"] >= 0.92:
-                        mg["aim"] = 0.92
-                        mg["aim_dir"] = -1
-                    elif mg["aim"] <= -0.92:
-                        mg["aim"] = -0.92
-                        mg["aim_dir"] = 1
-                elif mg["stage"] == "power":
-                    mg["power"] += mg["power_dir"] * 1.35 / HZ
-                    if mg["power"] >= 1.0:
-                        mg["power"] = 1.0
-                        mg["power_dir"] = -1
-                    elif mg["power"] <= 0.08:
-                        mg["power"] = 0.08
-                        mg["power_dir"] = 1
-                elif mg["stage"] == "roll":
-                    mg["roll_ticks"] -= 1
-                    if mg["roll_ticks"] <= 0:
-                        if mg["shot_hit"]:
-                            mg["score"] += 1
-                            if mg["score"] >= mg["target_score"]:
-                                self.minigames[role] = None
-                                if self.pool_cd[role] <= 0:
-                                    self.favors[role] += 1
-                                    self.pool_cd[role] = POOL_FAVOR_CD_TICKS
-                                    self.stats[role]["speed"] = min(MAX_STAT, self.stats[role]["speed"] + 4)
-                                    self.players[role].feedback = "Won Pool! +1 Favor Token & +4 SPD!"
-                                else:
-                                    self.players[role].feedback = "Won Pool! (Favor reward recharging)"
-                                continue
-                            mg["stage"] = "aim"
-                            mg["power"] = 0.15
-                            mg["target_aim"] = round(random.uniform(-0.62, 0.62), 2)
-                            mg["feedback"] = f"Pocketed! ({mg['score']}/{mg['target_score']}) · line up the next shot"
-                        else:
-                            mg["stage"] = "aim"
-                            mg["power"] = 0.15
-                            mg["feedback"] = "Missed pocket · align near the green line with medium+ power"
+                result = billiards.tick(mg, held, 1 / HZ)
+                if result:
+                    score = mg["score"] + int(result == "sink")
+                    shots = mg["shots"] + 1
+                    won = result == "won" if mg.get("duel") else score == 2
+                    if mg.get("duel") or won or shots == 4:
+                        self.minigames[role] = None
+                        message = "Fim da série"
+                        if won:
+                            self.money[role] += 2 * mg["bet"]
+                            message = "Vitória" + (" · +$5" if mg["bet"] else "")
+                            if self.pool_cd[role] <= 0:
+                                self.favors[role] += 1
+                                self.life.bond(self,role,"pool")
+                                self.pool_cd[role] = POOL_FAVOR_CD_TICKS
+                                self.stats[role]["speed"] = min(MAX_STAT, self.stats[role]["speed"] + 4)
+                                message += " · +1 favor · +4 velocidade"
+                        self.players[role].feedback = message
+                    else:
+                        mg.update(billiards.rack(score, shots))
+                        mg["feedback"] = {"sink": "Encaçapada!", "scratch": "Branca na bolsa", "miss": "Falhou"}[result]
+
+    def _boxing_reply(self, role, mg, response):
+        if mg.get("recovery"):
+            return
+        mg.update(reply=response, recovery=HZ//2, cursor=0.)
+        if response == mg["move"]:
+            self._trigger_gym_lift(role, mg)
+            mg["feedback"] = ["Bloqueado", "Esquiva", "Contra-ataque"][response]
+        else:
+            mg["hits"] = mg.get("hits", 0) + 1
+            mg["feedback"] = "Golpe recebido"
+            if mg["hits"] >= 3:
+                self.cancel_minigame(role, "KO · Recupera a guarda e tenta de novo")
+
+    def _boxing_move(self, role, mg):
+        move = random.choice([i for i in range(3) if i != mg.get("move")])
+        duration = int(HZ * (3 if self.assist[role] else 1.8))
+        mg.update(move=move, duration=duration, pulse_ticks=duration, cursor=1.,
+                  feedback=["Direto ao queixo", "Gancho lateral", "Guarda aberta"][move])
 
     def _trigger_gym_lift(self, role, mg):
-        if mg["zone_min"] <= mg["cursor"] <= mg["zone_max"]:
+        if mg["station_id"] == "boxing" or mg["zone_min"] <= mg["cursor"] <= mg["zone_max"]:
             mg["reps"] += 1
             mg["last_result"] = "lift"
             mg["pulse_ticks"] = int(0.45 * HZ)
@@ -1651,29 +1755,22 @@ class CellBlockSession:
             if mg["reps"] >= mg["target_reps"]:
                 self.minigames[role] = None
                 self.strength_ticks[role] = STRENGTH_DURATION_TICKS
-                self.stats[role]["strength"] = min(MAX_STAT, self.stats[role]["strength"] + 8)
+                gain = max(1, 8 >> min(3, self.rest_training[role]))
+                self.life.bond(self,role,mg["station_id"])
+                self.rest_training[role] += 1
+                self.stats[role]["strength"] = min(MAX_STAT, self.stats[role]["strength"] + gain)
                 self.energy[role] = max(0.0, self.energy[role] - 12.0)
-                self.players[role].feedback = f"Workout complete! +8 STR ({self.stats[role]['strength']}) & +STRENGTH (90s)!"
+                self.players[role].feedback = f"Treino concluído! +{gain} STR ({self.stats[role]['strength']}) & +STRENGTH (90s)!"
                 self.push_event(f"{role} trained at Gym (STR {self.stats[role]['strength']})", "good")
             else:
-                mg["feedback"] = f"Clean rep {mg['reps']}/{mg['target_reps']}! Keep pumping!"
+                if mg["station_id"] == "gym":
+                    mg["zone_min"], mg["zone_max"] = (.1,.3) if mg["reps"] == 1 else (.7,.9)
+                    mg["feedback"] = "Desce devagar" if mg["reps"] == 1 else "Última subida"
         else:
             mg["last_result"] = "miss"
             mg["pulse_ticks"] = int(0.35 * HZ)
             mg["feedback"] = "Clang! Hit E or 1 inside the green sweet spot"
             self.emit_noise(self.players[role].pos, 4.2, "gym_clang", maskable=True)
-
-    def _trigger_pool_action(self, role, mg):
-        if mg["stage"] == "aim":
-            mg["stage"] = "power"
-            mg["power"] = 0.12
-            mg["power_dir"] = 1
-            mg["feedback"] = "Aim locked! Press E or 1 to strike with medium+ power"
-        elif mg["stage"] == "power":
-            mg["stage"] = "roll"
-            mg["roll_ticks"] = int(0.85 * HZ)
-            mg["shot_hit"] = abs(mg["aim"] - mg["target_aim"]) <= 0.23 and mg["power"] >= 0.42
-            mg["feedback"] = "Smooth shot! Rolling to the pocket..." if mg["shot_hit"] else "Wide shot..."
 
     def _work_requirement(self, role, job_id):
         job = self.catalog["jobs"][job_id]
@@ -1710,18 +1807,19 @@ class CellBlockSession:
 
     def _check_loan(self, role):
         player = self.players[role]
-        if self.sectors.get(self.tile_at(player.pos)) == "quarry":
+        if self.sectors.get(self.tile_at(player.pos)) in ("quarry", "changing") and role not in self.follow:
             return
         for key in list(self.inventory[role]):
             item = self.items[key]
             if not item.get("loan"):
                 continue
-            if not item["delivered"] or self.schedule in CALLS or self.schedule in ("lockdown", "meal_time"):
+            if not item["delivered"] or role in self.follow:
                 self.inv_sys.consume_item(role, key)
                 del self.items[key]
                 player.feedback = "Loan collected - complete a load before smuggling a pickaxe" if not item["delivered"] else "Pickaxe collected at roll call"
                 continue
             item.update(loan=False, contraband=True, name="Stolen pickaxe")
+            self.life.report(self,key,self.activities["tool_rack"]["position"],"Picareta em falta")
             self.add_personal_heat(role, 30)
             self.emit_noise(player.pos, 6.0, "tool_theft")
             self.push_event(f"{role}: stolen pickaxe (+30 heat)", "warn")
@@ -1737,8 +1835,23 @@ class CellBlockSession:
             self.cancel_minigame(role, reason)
             return
         outcome = work.tick(mg, held, tapped, 1 / HZ)
+        if mg.get("bonus_round"):
+            if outcome in ("complete", "miss"):
+                key = self.inv_sys.find_carried_by_kind(role, "flimsy_pickaxe")
+                self.damage_item(role, key, 3)
+                if outcome == "complete":
+                    self.money[role] += 5
+                    self.cancel_minigame(role, "Extração extra · +$5")
+                else:
+                    self.emit_noise(self.players[role].pos, 7, "work_miss")
+                    self.cancel_minigame(role, "Falhaste o extra · salário preservado")
+            return
         if outcome == "miss":
             self.energy[role] = max(0, self.energy[role] - 2)
+            if job_id in ("harvest", "gardening"):
+                self.add_personal_heat(role, 5)
+                self.wet_until[role] = self.ticks + 8 * HZ
+                mg["feedback"] = "Água derramada · pegadas visíveis · +5 suspeita"
             self.emit_noise(self.players[role].pos, 5.0, "work_miss")
             if mg["misses"] >= 3:
                 self.cancel_minigame(role, "Shift failed - three mistakes")
@@ -1751,37 +1864,64 @@ class CellBlockSession:
                     if self.items[key].get("loan"):
                         self.items[key]["delivered"] = True
                     self.damage_item(role, key, 5)
+                if self.shift[role] == job_id:
+                    self.money[role] += 3
+                    message += " (+$3)"
+                self.life.bond(self,role,job_id)
+                self.economy_sys.adjust_opinion(role, "hustler_1", 3)
                 self.push_event(f"{role}: {message}", "good")
+                if job_id == "mining":
+                    self.open_minigame(role, "choice", "ore", dict(title="CARGA ENTREGUE",
+                        options=["Guardar salário", "Arriscar +$5 · ruído e desgaste"], feedback=message, extra=work.start("mining")))
+                if job_id == "workshop":
+                    self.open_minigame(role, "choice", "material", dict(title="BANCADA",
+                        options=["Reparar com fita", "Escora · fita ou $8"], feedback=message))
+                if job_id == "kitchen":
+                    self.open_doors.add("linen_gate")
 
     def minigame_view(self, role):
         mg = self.minigames[role]
         if not mg:
             return {}
+        if mg["kind"] == "choice":
+            view = {k: mg[k] for k in ("kind", "title", "options", "feedback", "station_id")}
+            if mg["station_id"] == "clue":
+                view["solved"] = mg.get("solved", [])
+            if mg["station_id"] == "material":
+                view["repair"] = self.inv_sys.repair_preview(role)
+                view["tape"] = self.has_item(role,"duct_tape")
+                view["cash"] = self.money[role]
+            return view | {"hint": "1–4   Escolher     G   Sair"}
         if mg["kind"] == "shop":
             stock = self.economy_sys.shop_view(role, "hustler_1")["stock"]
-            return {"kind": "shop", "title": "EAST COMMISSARY    /    $" + str(self.money[role]),
-                    "stock": [dict(row, name=item_spec(row["item_id"])["name"]) for row in stock],
-                    "feedback": mg["feedback"], "hint": "Click or 1 - 4   Buy item       G   Leave"}
+            return {"kind": "shop", "title": "LOJA    /    $" + str(self.money[role]),
+                    "stock": [dict(row, name=spec["name"], after=self.money[role]-row["price"],
+                                   wear=spec.get("max_durability", 0), risk=spec.get("contraband", False),
+                                   full=not self.can_carry(role, spec["category"]))
+                              for row in stock for spec in (item_spec(row["item_id"]),)],
+                    "feedback": mg["feedback"], "hint": "Clique ou 1–4   Comprar      G   Sair"}
         if mg["kind"] == "job":
             job_id = mg["station_id"]
             job = self.catalog["jobs"][job_id]
             progress = self.economy_sys.job_progress[role]
             return {
-                "kind": "job", "title": job["name"].upper(), "step": mg["step"],
-                "station": job_id, "tool": job.get("tool", ""),
+                "kind": "job", "assist": self.assist[role], "title": job["name"].upper(), "step": mg["step"],
+                "station": job_id, "bed": mg["bed"], "valve": mg["valve"], "heat": mg["heat"], "tool": job.get("tool", ""),
                 **{k: mg[k] for k in ("mode", "cursor", "center", "width", "speed", "progress",
                                        "cooldown", "result", "misses")},
                 "done": progress["done"] if progress["job_id"] == job_id else 0,
                 "quota": job["quota"], "pay": job["pay_per_task"], "bonus": job["bonus"],
                 "cost": job["energy_cost"], "feedback": mg["feedback"],
-                "hint": {"strike": "E or click   Strike", "press": "Hold E or mouse / release to stop",
-                         "balance": "Hold E or mouse to raise / release to lower"}[mg["mode"]] + "      G   Leave",
+                "hint": ("1/2 válvula · E caudal" if job_id == "harvest" else
+                         {"strike": "E ou clique para golpear", "press": "Manter E ou rato e largar na faixa",
+                          "balance": "E ou rato para regular o caudal"}[mg["mode"]]) + "   F3 Ajuda   G Sair",
             }
         if mg["kind"] == "lockpick":
             return {
                 "tolerance": self._lockpick_tolerance(role),
                 "kind": "lockpick",
                 "title": f"LOCKPICK · {mg['door_name'].upper()}",
+                "tool": self.lockpicks.get(mg["door_id"], {}).get("required_item", ""),
                 "pins": len(mg["targets"]),
                 "pin": mg["pin"],
                 "targets": mg["targets"],
@@ -1791,6 +1931,13 @@ class CellBlockSession:
                 "feedback": mg["feedback"],
                 "hint": "Hold E to lift pin · Release E (or press 1) in GREEN zone · Move / G to cancel",
             }
+        pump = next((m for m in self.minigames.values() if m and m["kind"] == "boat_pressure"), None)
+        if pump and mg["kind"] in ("boat_pressure","boat_hull"):
+            return {**pump, "title": "DOCA   /   TESTE DE PRESSÃO",
+                    "seal": pump["sealed"] / (2*HZ),
+                    "hint": ("E bombear · larga para aliviar · mantém na faixa 2s · G sair"
+                             if mg is pump else "Mantém E para segurar a prancha · G sair"),
+                    "feedback": "Prancha firme" if pump["braced"] else "Prancha solta"}
         if mg["kind"] == "boat_hull":
             return {
                 "kind": "boat_hull",
@@ -1804,7 +1951,10 @@ class CellBlockSession:
         if mg["kind"] == "gym":
             return {
                 "kind": "boxing" if mg["station_id"] == "boxing" else "gym",
-                "title": "BOXING CLUB / HEAVY BAG" if mg["station_id"] == "boxing" else "YARD GYM · 2.5D BENCH PRESS",
+                "move": mg.get("move", 0),
+                "reply": mg.get("reply", -1), "hits": mg.get("hits", 0),
+                "recovery": mg.get("recovery", 0) / (HZ//2),
+                "title": "BOXE" if mg["station_id"] == "boxing" else "GINÁSIO · SUPINO",
                 "reps": mg["reps"],
                 "target_reps": mg["target_reps"],
                 "cursor": round(mg["cursor"], 3),
@@ -1813,23 +1963,10 @@ class CellBlockSession:
                 "last_result": mg["last_result"],
                 "pulse": mg["pulse_ticks"] > 0,
                 "feedback": mg["feedback"],
-                "hint": "Press E or 1 inside the GREEN zone (3 reps -> +STRENGTH 90s) · Move / G to stop",
+                "hint": "1 Bloquear · 2 Esquivar · 3 Golpear · G Sair" if mg["station_id"] == "boxing" else "E subir · larga para descer · 1 confirmar na faixa · G sair",
             }
         if mg["kind"] == "pool":
-            return {
-                "kind": "pool",
-                "title": "YARD BILLIARDS",
-                "score": mg["score"],
-                "target_score": mg["target_score"],
-                "stage": mg["stage"],
-                "aim": round(mg["aim"], 3),
-                "target_aim": mg["target_aim"],
-                "power": round(mg["power"], 3),
-                "roll_progress": round(1.0 - mg["roll_ticks"] / (0.85 * HZ), 3) if mg["stage"] == "roll" else 0.0,
-                "shot_hit": mg["shot_hit"],
-                "feedback": mg["feedback"],
-                "hint": "E / 1   Aim and strike     2 balls = +1 Favor     G   Leave",
-            }
+            return {**mg, "hint": "Puxa e larga o rato ou A/D mira · W/S força · E tacada · G sair"}
         if mg["kind"] == "cafeteria":
             return {
                 "kind": "cafeteria",
@@ -1848,6 +1985,7 @@ class CellBlockSession:
                 "target": mg["sequence"][(3 * HZ - mg["preview"]) // HZ]
                           if mg["preview"] and mg["preview"] % HZ > HZ // 5 else 0,
                 "preview": bool(mg["preview"]),
+                "solved": mg["sequence"][:mg["step"]],
                 "topics": list(STUDY_TOPICS),
                 "pulse": mg["pulse_ticks"] > 0,
                 "feedback": mg["feedback"],
@@ -1885,6 +2023,8 @@ class CellBlockSession:
         if self.is_being_frisked(role):
             self.focus_ticks[role] = 0
             return
+        if (self.minigames[role] or {}).get("kind") == "pool":
+            return
         dx = ("right" in keys) - ("left" in keys)
         dz = ("down" in keys) - ("up" in keys)
         want_crouch = "crouch" in keys and not self.bulky[role]
@@ -1918,13 +2058,15 @@ class CellBlockSession:
                     self.emit_noise(player.pos, 3.6, "bulky_step")
                     self.step_noise_cd[role] = int(0.95 * HZ)
             else:
-                self.energy[role] = min(MAX_ENERGY, self.energy[role] + ENERGY_REGEN_WALK / HZ)
+                if self.energy[role] < 40:
+                    self.energy[role] = min(40, self.energy[role] + 1 / HZ)
         else:
             in_cell = self.tile_at(player.pos) == "."
-            regen = ENERGY_REGEN_CELL if in_cell else ENERGY_REGEN_IDLE
+            regen = ENERGY_REGEN_CELL if in_cell else 1.0
             if self.minigames[role] is not None:
                 regen = 0
-            self.energy[role] = min(MAX_ENERGY, self.energy[role] + regen / HZ)
+            if in_cell or self.energy[role] < 40:
+                self.energy[role] = min(MAX_ENERGY if in_cell else 40, self.energy[role] + regen / HZ)
             if in_cell:
                 self.hp[role] = min(MAX_HP, self.hp[role] + HP_REGEN_CELL / HZ)
             if role == NAV and "focus" in keys:
@@ -1933,6 +2075,15 @@ class CellBlockSession:
                 self.focus_ticks[role] = 0
 
     def act(self, role, action, sight):
+        if self.schedule in CALLS and action == "repair":
+            key = self.inv_sys.find_carried_by_kind(role, "flimsy_pickaxe")
+            if key and self.items[key].get("loan"):
+                self._rack(role)
+                return
+        if action == "assist":
+            self.assist[role] = not self.assist[role]
+            self.players[role].feedback = "F3 · Ajuda ativa" if self.assist[role] else "F3 · Ajuda desligada"
+            return
         player = self.players[role]
         if self.is_being_frisked(role):
             return
@@ -1940,6 +2091,10 @@ class CellBlockSession:
         if mg is not None:
             if action == "drop":
                 self.cancel_minigame(role, "Cancelled")
+                return
+            if mg["kind"] == "choice":
+                if action in SLOT_ACTIONS:
+                    services.choose(self, role, mg, SLOT_ACTIONS[action], HZ)
                 return
             if mg["kind"] == "shop":
                 slot = SLOT_ACTIONS.get(action, -1)
@@ -1953,7 +2108,9 @@ class CellBlockSession:
                         role, "hustler_1", stock[slot]["item_id"], self.vitals_sys, self.inv_sys, player.pos)
                 return
             if mg["kind"] == "job":
-                return  # Sample edges and holds together in update_minigames.
+                if mg["station_id"] == "harvest" and action in ("Triangle", "Circle"):
+                    mg["valve"] = int(action == "Circle")
+                return
             if mg["kind"] == "lockpick" and action == "Triangle":
                 self._attempt_lockpick_pin(role, mg)
                 return
@@ -1967,11 +2124,23 @@ class CellBlockSession:
                     other = SMUG if role == NAV else NAV
                     self.players[other].feedback = f"{role} fitted plank in Slot {slot} · press E at Dock Test Lever"
                 return
-            if mg["kind"] == "gym" and action in ("use", "Triangle"):
-                self._trigger_gym_lift(role, mg)
+            if mg["kind"] == "gym":
+                if mg["station_id"] == "boxing" and action in SYMBOLS:
+                    self._boxing_reply(role, mg, SYMBOLS.index(action))
+                elif mg["station_id"] == "gym" and action == "Triangle":
+                    self._trigger_gym_lift(role, mg)
                 return
-            if mg["kind"] == "pool" and action in ("use", "Triangle", "Circle", "Square"):
-                self._trigger_pool_action(role, mg)
+            if mg["kind"] == "pool":
+                if action in ("Circle","Square") and not mg["shots"] and mg["stage"] == "aim" and not mg.get("duel"):
+                    billiards.duel(mg, "Milo" if action=="Circle" else "Slick Eddie")
+                    return
+                if action == "Triangle" and not mg["shots"] and not mg["bet"] and mg["stage"] == "aim":
+                    if self.money[role] >= 5:
+                        self.money[role] -= 5
+                        mg.update(bet=5, feedback="Aposta $5 · vitória paga $10 · desistir perde a aposta")
+                    else:
+                        mg["feedback"] = "Saldo insuficiente"
+                billiards.strike(mg, action)
                 return
             if mg["kind"] == "cafeteria" and action in SYMBOLS:
                 idx = SYMBOLS.index(action)
@@ -2001,7 +2170,10 @@ class CellBlockSession:
                         self.stats[role]["intellect"] = min(MAX_STAT, self.stats[role]["intellect"] + 8)
                         self.energy[role] = max(0.0, self.energy[role] - 10.0)
                         player.feedback = f"Study complete! +8 INT ({self.stats[role]['intellect']}) · wider lockpick zone!"
-                        self.push_event(f"{role} studied in Library (INT {self.stats[role]['intellect']})", "good")
+                        self.life.bond(self,role,"library")
+                        self.push_event(f"{role} · estudo concluído", "good")
+                        self.open_minigame(role, "choice", "clue", dict(title="PLANTAS DA ILHA", solved=mg["sequence"],
+                            options=["Fundações", "Percurso do cais"], feedback="Escolhe uma pista"))
                     else:
                         mg["feedback"] = f"Recalled {mg['step']} of 3"
                 else:
@@ -2049,8 +2221,13 @@ class CellBlockSession:
                 self.panel = "idle"
         elif action in SIGNALS and player.signal_menu:
             player.signal_menu = False
-            if sight:
-                self.players[SMUG if role == NAV else NAV].received = action
+            other = SMUG if role == NAV else NAV
+            if self.pipe_connected():
+                self.pipe_message[other] = ("AGORA", "ESPERA", "GUARDA", "AGORA")[SIGNALS.index(action)]
+                self.signal_until[other] = self.ticks + 4 * HZ
+                player.feedback = "Sinal enviado pela tubagem"
+            elif sight:
+                self.players[other].received = action
                 if role == NAV and action in SYMBOLS:
                     self.delivered_symbols.add(action)
                 player.feedback = "Sent " + action
@@ -2104,13 +2281,17 @@ class CellBlockSession:
     def act_use(self, role):
         player = self.players[role]
         other = SMUG if role == NAV else NAV
+        station = self.near_activity(role)
+        if station and station["id"] in services.SERVICES:
+            services.use(self, role, station["id"], HZ)
+            return
         if self.near_bed(role):
             self.sleeping.add(role)
             if self.sleeping == set(ROLES):
                 self.day_start -= ROUTINE_CYCLE_TICKS - (self.ticks - self.day_start) % ROUTINE_CYCLE_TICKS
                 for inmate in ROLES:
                     self.energy[inmate] = MAX_ENERGY
-                self._schedule_change("free_time")
+                self._schedule_change("roll_call")
                 self.push_event("Morning roll call - cells open", "good")
             return
         if role in self.boat_boarded and self.boat:
@@ -2129,22 +2310,19 @@ class CellBlockSession:
             else:
                 self.open_doors.add(self.doors[mark]["id"])
             return
+        if self.underground(role) and foundations.use(self, role):
+            return
         if self.tunnel and self.tunnel_open:
             if self.near_tunnel_entry(role):
                 if self.tunnel_covered:
                     player.feedback = "Press T to pull the rug back first"
                     return
-                player.x, player.z = self.tunnel["exit"]
-                self._sync_carried_positions(role)
-                self.tunnel_traversed.add(role)
-                player.feedback = "Emerged at the coast · wait for your partner"
-                self.players[other].feedback = f"{role} reached the coastal exit!"
+                foundations.move_to(self, role, self.lower["lower_entry"])
+                player.feedback = "Fundações · procura a bifurcação a leste"
                 return
             if self.near_tunnel_exit(role):
-                player.x, player.z = self.tunnel["entry"]
-                self._sync_carried_positions(role)
+                foundations.move_to(self, role, self.lower["lower_exit"])
                 self.tunnel_traversed.discard(role)
-                player.feedback = "Returned to the cell via tunnel"
                 return
         if self.boat:
             if self.near_boat_hull(role):
@@ -2183,18 +2361,17 @@ class CellBlockSession:
                     })
                     return
             if self.near_boat_test(role) and self.boat_timber_delivered and not self.boat_repaired:
+                other_mg = self.minigames[other]
+                if not other_mg or other_mg["kind"] != "boat_hull" or not self.near_boat_hull(other):
+                    player.feedback = "O parceiro tem de estar a ajustar o casco"
+                    return
+                self.emit_noise(player.pos, 8, "motor_test", maskable=True)
                 if self.boat_slot == 0:
                     self.boat_test_result = "no_plank"
                     player.feedback = "No plank fitted yet · partner must align plank (1-3) at the boat"
                 elif self.boat_slot == self.boat_target_slot:
-                    self.boat_repaired = True
-                    self.boat_test_result = "ok"
-                    self.push_event("Boat repaired! Board together at the dock!", "good")
-                    for r in ROLES:
-                        if self.minigames[r] and self.minigames[r]["kind"] == "boat_hull":
-                            self.minigames[r] = None
-                    for p in self.players.values():
-                        p.feedback = "Boat repaired! Both players press E at the boat to board and escape!"
+                    self.open_minigame(role, "boat_pressure", "boat", {
+                        "pressure": 0., "sealed": 0, "braced": False})
                 elif self.boat_slot < self.boat_target_slot:
                     self.boat_test_result = "too_bow"
                     self.emit_noise(self.boat["test_station"], 5.2, "boat_test", maskable=True)
@@ -2238,6 +2415,15 @@ class CellBlockSession:
                 player.feedback = "Mess hall sealed until afternoon"
                 return
             if mark and self.doors[mark]["access"] == "manual" and self.closed(mark):
+                if mark == "5":
+                    player.feedback = "Expedição fechada · saída pelo vestiário"
+                    return
+                if mark in "8r" and self.permits[role] <= self.ticks and not self.has_item(role, "service_key") and not self.blackout_ticks and self.sector_of(role) not in ("security","director"):
+                    player.feedback = "Pede autorização na receção"
+                    return
+                if mark in "24" and (self.schedule == "meal_time" or not (self.shift[role] in ("kitchen", "workshop") or self.has_item(role, "service_key") or self.delivery())):
+                    player.feedback = "Acesso de serviço · cozinha ou oficina"
+                    return
                 self.open_doors.add(self.doors[mark]["id"])
                 player.feedback = ""
                 return
@@ -2262,6 +2448,8 @@ class CellBlockSession:
         item = self.nearest_world_item(role)
         if item:
             if self.can_carry(role, item["category"]):
+                if self.reunited and item["id"] in ("metal_spoon","boat_timber") and item["position"] == item["origin"]:
+                    self.life.report(self,item["id"],item["origin"],"Falta " + item["name"])
                 self.give_item(role, item)
                 if item["category"] == "bulky":
                     self.emit_noise(player.pos, 4.2, "pickup_bulky")
@@ -2351,16 +2539,23 @@ class CellBlockSession:
         if act_station:
             aid = act_station["id"]
             if aid == "shop":
-                self.open_minigame(role, "shop", aid, {"feedback": "Earn money at the quarry or greenhouse"})
+                self.open_minigame(role, "shop", aid, {"feedback": "Ganha moedas na pedreira ou na estufa"})
                 return
             if aid == "tool_rack":
                 self._rack(role)
                 return
             if aid in self.catalog["jobs"]:
+                if self.schedule in ("recreation", "lockdown", "night_call", "meal_call") or (self.schedule == "meal_time" and aid != "kitchen"):
+                    player.feedback = "Turnos encerrados até amanhã"
+                    return
                 if reason := self._work_requirement(role, aid):
                     player.feedback = reason
                     return
-                self.open_minigame(role, "job", aid, work.start(aid))
+                task = work.start(aid)
+                if self.assist[role]:
+                    task["width"] *= 1.45
+                    task["speed"] *= .8
+                self.open_minigame(role, "job", aid, task)
                 return
             required_energy = {"gym": 12, "boxing": 12, "library": 10}.get(aid, 0)
             if self.energy[role] < required_energy:
@@ -2372,17 +2567,14 @@ class CellBlockSession:
                     return
                 self.open_minigame(role, "gym", aid, {
                     "reps": 0, "target_reps": 3, "cursor": 0.1, "vel_dir": 1,
-                    "zone_min": 0.36, "zone_max": 0.64, "last_result": "", "pulse_ticks": 0,
-                    "feedback": "Hit E or 1 when the bar crosses the GREEN zone!",
+                    "zone_min": 0.65, "zone_max": 0.85, "last_result": "", "pulse_ticks": 0,
+                    "feedback": "Sobe até à marca",
                 })
+                if aid == "boxing":
+                    self._boxing_move(role, self.minigames[role])
                 return
             if aid == "pool":
-                self.open_minigame(role, "pool", "pool", {
-                    "score": 0, "target_score": 2, "stage": "aim",
-                    "aim": 0.0, "aim_dir": 1, "target_aim": round(random.uniform(-0.55, 0.55), 2),
-                    "power": 0.15, "power_dir": 1, "roll_ticks": 0, "shot_hit": False,
-                    "feedback": "Align the dots with the red ball inside the green zone",
-                })
+                self.open_minigame(role, "pool", "pool", dict(billiards.rack(), bet=0))
                 return
             if aid == "cafeteria":
                 self.open_minigame(role, "cafeteria", "cafeteria", {
@@ -2461,9 +2653,11 @@ class CellBlockSession:
 
     def talk_to(self, role, npc):
         stage, line = self.npc_line(role, npc)
+        trust, interest = self.life.greet(self,role,npc) if self.reunited else (0,"")
         self.active_dialogue[role] = {
             "npc_id": npc.id,
             "speaker": npc.name,
+            **({"trust": trust, "interest": interest} if self.reunited else {}),
             "archetype": npc.archetype,
             "text": line.text,
             "hint": line.hint,
@@ -2529,12 +2723,26 @@ class CellBlockSession:
     def objective(self, role):
         if self.mode == "won":
             return "Escaped together!"
+        if self.underground(role):
+            return "Norte · terra e escora / Sul · picareta e sensor. Saída a leste."
         if self.schedule in CALLS:
-            return "Follow escort to mess hall" if self.schedule == "meal_call" else "Follow escort to your cell"
+            key = self.inv_sys.find_carried_by_kind(role, "flimsy_pickaxe")
+            if key and self.items[key].get("loan"):
+                return "H devolver · escolta recolhe · desviar após entrega +30 suspeita"
+            if self.follow_hold[role] and role not in self.follow:
+                return f"Acompanhar · {int(200*self.follow_hold[role]/HZ)}%"
+            dest = "refeitório" if self.schedule == "meal_call" else "cela"
+            return ("Em escolta · movimento cancela" if role in self.follow else f"Segue para {dest} · mantém E para acompanhar")
+        if role in self.absent:
+            return "Regressa com o guarda · mantém E" if role in self.escorts else "Ausência registada · busca no setor"
+        if self.reunited and self.schedule == "roll_call":
+            return "Contagem · consulta o quadro no centro da praça"
+        if self.schedule == "recreation":
+            return "Troca de turno · devolve ferramentas e evita os projetores"
         if self.schedule == "meal_time":
-            return "Meal break - eat at the counter or work in the kitchen"
+            return "Almoço · come ao balcão ou ajuda na cozinha"
         if self.schedule == "lockdown":
-            return "Lights out - rest in your cell or dig quietly"
+            return "Recolher · dorme na cela ou escava em silêncio"
         if self.doors_override:
             return "Debug - all doors open / East yard to shop and quarry"
         if not self.reunited:
@@ -2546,7 +2754,7 @@ class CellBlockSession:
         if self.boat_repaired:
             return "Boat repaired! Both board at the dock to escape"
         if self.tunnel_open:
-            return "Tunnel open! Both crawl through the Navigator's cell to escape"
+            return "Entrada aberta · ambos descem na cela do Navigator"
         if self.boat_timber_delivered:
             return "Fit the timber plank at the boat and test it at the Dock Lever"
         if self.has_item(role, "boat_timber"):
@@ -2556,11 +2764,11 @@ class CellBlockSession:
         for key in self.inventory[role]:
             item = self.items[key]
             if item.get("loan"):
-                return ("Return the pickaxe or smuggle it out (+30 heat)" if item["delivered"]
-                        else "Take your loan pickaxe to the quarry cart northeast")
+                return ("Devolve a picareta ou desvia-a (+30 suspeita)" if item["delivered"]
+                        else "Leva a picareta ao carrinho a nordeste")
         if self.active_dig_tool(role):
-            return "Dig a tunnel in the corner of the Navigator's cell"
-        return "Plan your escape: quarry and shop east / boat south"
+            return "Escava no canto da cela do Navigator"
+        return "Pedreira e loja a leste · cais a sul · pistas na biblioteca"
 
     def level_one_objective(self, role):
         navigator = role == NAV
@@ -2598,18 +2806,37 @@ class CellBlockSession:
             return "Act 3 · Wait for your partner at the Courtyard Gate"
         return "Act 3 · Meet at the Courtyard Gate in the lower corridor"
 
+    def exchange_view(self, role, other, sight):
+        direct = sight and math.dist(self.players[role].pos, self.players[other].pos) <= REACH
+        tray = self.nearest_pass_through(role)
+        if not direct and (not tray or (not tray["item"] and self.nearest_stash(role))):
+            return {}
+        def offer(sender, receiver, item_id=None):
+            if item_id is None:
+                pocket, slot = self.inventory[sender], self.selected_slot[sender]
+                item_id = self.bulky[sender] or (pocket[slot] if 0 <= slot < len(pocket) else (pocket[-1] if pocket else ""))
+            if not item_id:
+                return {}
+            item = self.items[item_id]
+            return dict(id=item.get("item_id",item_id), name=item["name"], loan=bool(item.get("loan")),
+                        full=not self.can_carry(receiver,item["category"]))
+        return dict(direct=direct, outgoing=offer(role,other) if direct or not self.bulky[role] else {},
+                    incoming=offer(other,role) if direct else offer(other,role,tray["item"] or ""))
+
     def act_drop(self, role, sight):
         player = self.players[role]
         other = SMUG if role == NAV else NAV
         slot = self.selected_slot[role]
-        if not self.bulky[role] and 0 <= slot < len(self.inventory[role]):
-            if self.items[self.inventory[role][slot]].get("loan"):
+        pocket = self.inventory[role]
+        selected = pocket[slot] if 0 <= slot < len(pocket) else (pocket[-1] if pocket else "")
+        if not self.bulky[role] and selected:
+            if self.items[selected].get("loan"):
                 player.feedback = "Return the loan at the pickaxe rack"
                 return
         # 1. Direct hand-off if partner is right next to us and visible.
         if sight and math.dist(player.pos, self.players[other].pos) <= REACH:
             peek_bulky = bool(self.bulky[role])
-            candidate_id = self.bulky[role] if peek_bulky else (self.inventory[role][-1] if self.inventory[role] else "")
+            candidate_id = self.bulky[role] if peek_bulky else selected
             if candidate_id:
                 candidate = self.items[candidate_id]
                 if self.can_carry(other, candidate["category"]):
@@ -2634,6 +2861,9 @@ class CellBlockSession:
 
         # 3. Deposit into empty pass-through if near one.
         pt = self.nearest_pass_through(role)
+        if pt and pt["item"] and self.inventory[role] and not self.bulky[role]:
+            player.feedback = "Tabuleiro ocupado · E para recolher"
+            return
         if pt and not pt["item"] and self.inventory[role]:
             passed = self.take_carried_item(role, allow_bulky=False)
             passed["state"] = "pass_through"
@@ -2700,12 +2930,51 @@ class CellBlockSession:
             guard.z = nz
         return math.dist(old, guard.pos) <= 1e-6  # Blocked.
 
-    def capture(self, reason):
+    def capture(self, reason, offender=None):
+        if offender in ROLES and self.reunited:
+            role = offender
+            sector = self.sector_of(role)
+            self.captures += 1
+            duration = self.life.caught(self,role,reason)
+            self.alert_until[sector] = self.ticks + duration * HZ
+            if sector in ("perimeter", "dock", "coast", "underground") or "tunnel" in reason:
+                self.emergency_until = self.ticks + 90 * HZ
+            for key in list(self.inventory[role]) + ([self.bulky[role]] if self.bulky[role] else []):
+                item = self.items[key]
+                if not item.get("contraband") and not item.get("loan"):
+                    continue
+                self.inv_sys.consume_item(role, key)
+                if item.get("loan"):
+                    del self.items[key]
+                else:
+                    item.update(state="impound", holder="")
+                    self.impound[role].append(key)
+            player = self.players[role]
+            destination = self.seats[role] if self.schedule == "meal_time" else self.spawns[role]
+            player.x, player.z = destination
+            self._sync_carried_positions(role)
+            self.absent.discard(role)
+            self.boat_boarded.discard(role)
+            self.tunnel_traversed.discard(role)
+            self.cancel_minigame(role)
+            self.reading.pop(role, None)
+            self.frisk_grace[role] = FRISK_GRACE_TICKS
+            self.personal_heat[role] = 0
+            self.energy[role] = max(40, self.energy[role])
+            player.feedback = "Revista · recupera os objetos na receção"
+            self.push_event(f"{reason} · alerta {duration} s", "warn")
+            for guard in self.guards:
+                if guard.target_role == role or guard.frisk_role == role:
+                    guard.state = "patrol"
+                    guard.target_role = guard.frisk_role = ""
+                    guard.target = None
+                    guard.radio_ticks = guard.suspicion = 0
+            return
         self.captures += 1
         self.add_heat(0.75)
         self.push_event(f"Captured ({reason}) · recovered", "danger")
         if self.schedule == "meal_time":
-            checkpoints = MESS_SEATS
+            checkpoints = self.seats
         elif self.reunited and self.schedule != "lockdown":
             checkpoints = {NAV: (16.5, 15.5), SMUG: (19.5, 15.5)}
         else:
@@ -2755,8 +3024,11 @@ class CellBlockSession:
         self.noises.clear()
 
     def update_guards(self, phase):
+        self.life.investigate(self)
         susp_mult = self.heat_suspicion_mult()
         for guard in self.guards:
+            if guard in self.escorts.values():
+                continue
             if guard.radio_cd > 0:
                 guard.radio_cd -= 1
             if guard.radio_ticks > 0:
@@ -2775,7 +3047,7 @@ class CellBlockSession:
                     role = guard.frisk_role
                     guard.frisk_role = ""
                     if self.has_frisk_contraband(role):
-                        self.capture(f"{role} caught with contraband")
+                        self.capture(f"{role} · contrabando", role)
                         return
                     self.players[role].feedback = "Frisk clean · move along"
                     self.frisk_grace[role] = FRISK_GRACE_TICKS
@@ -2793,6 +3065,16 @@ class CellBlockSession:
                 pos = self.players[role].pos
                 if not self.guard_sees(guard, pos, role):
                     continue
+                if role in self.absent and not self.has_visible_contraband(role) and not self.bulky[role]:
+                    if role not in self.escorts:
+                        self.escorts[role] = guard
+                        guard.state = "escort"
+                        guard.target_role = ""
+                        guard.target = None
+                        self.cancel_minigame(role, "Ordem de regresso · acompanha o guarda")
+                        self.follow.add(role)
+                        break
+                    continue
                 access = self.sector_access(role, phase)
                 visible_illegal = self.has_visible_contraband(role)
                 tile = self.tile_at(pos)
@@ -2802,7 +3084,7 @@ class CellBlockSession:
                     sweep = not self.reunited and self.sectors.get(tile) == "cell_block"
                     rate = SWEEP_SUSPICION_RATE if sweep else 2.0
                     immediate_capture = True
-                elif self.bulky[role]:
+                elif self.bulky[role] and self.linen[role] <= self.ticks:
                     rate = 1.6
                     immediate_capture = True
                 elif visible_illegal and not meal_alibi:
@@ -2812,9 +3094,13 @@ class CellBlockSession:
                 else:
                     rate = 0.0
                 if rate > highest_rate:
+                    cause = {2.0:"zona restrita",1.6:"carga exposta",1.15:"contrabando",.38:"fora do horário"}.get(rate,"ronda")
+                    self.life.warn(self,role,guard.name,guard.pos,cause)
                     highest_rate = rate
                     spotted_role = role
 
+            if guard in self.escorts.values():
+                continue
             if spotted_role:
                 guard.suspicion = min(1.0, guard.suspicion + highest_rate * susp_mult / HZ)
                 self.add_personal_heat(spotted_role, (18.0 + highest_rate * 22.0) / HZ)
@@ -2825,7 +3111,7 @@ class CellBlockSession:
                 guard.alert_ticks = int(3.5 * HZ)
                 if immediate_capture and guard.suspicion >= 0.95:
                     reason = "restricted zone" if self.sector_access(spotted_role, phase) == "restricted" else "bulky contraband"
-                    self.capture(f"{spotted_role} spotted ({reason})")
+                    self.capture(f"{spotted_role} · {reason}", spotted_role)
                     return
                 if guard.suspicion >= 0.65:
                     if guard.state != "investigating" and guard.radio_ticks == 0 and guard.radio_cd == 0 and self.heat_level() >= 2:
@@ -2862,14 +3148,22 @@ class CellBlockSession:
                 reached = self.navigate_guard(guard, guard.target[0], guard.target[1], speed_mult=1.2)
                 if (not guard.target_role and self.tunnel and (self.tunnel_stage >= 1 or self.tunnel_open)
                         and not self.tunnel_covered and math.dist(guard.pos, self.tunnel["entry"]) <= 1.25):
-                    self.capture("exposed tunnel discovered")
+                    self.tunnel_covered = True
+                    self.tunnel_stage_progress = 0
+                    self.tunnel_ready.clear()
+                    self.add_heat(1)
+                    self.push_event(f"{guard.name} · Túnel descoberto e coberto", "warn")
+                    for role, player in self.players.items():
+                        if math.dist(player.pos, guard.pos) <= 1.8 and self.guard_sees(guard, player.pos):
+                            self.capture("exposed tunnel discovered", role)
+                            break
                     return
                 if guard.target_role:
                     tpos = self.players[guard.target_role].pos
                     if math.dist(guard.pos, tpos) <= 1.25:
                         access = self.sector_access(guard.target_role, phase)
                         if access == "restricted" or self.bulky[guard.target_role]:
-                            self.capture(f"{guard.target_role} caught by {guard.name}")
+                            self.capture(f"{guard.target_role} · {guard.name}", guard.target_role)
                             return
                         guard.state = "frisking"
                         guard.frisk_role = guard.target_role
@@ -2881,7 +3175,14 @@ class CellBlockSession:
                     guard.target = None
                     guard.target_role = ""
             else:
+                if self.slow_until > self.ticks:
+                    continue
                 if guard.pause_ticks > 0:
+                    if self.reunited and guard.pause_ticks % 16 == 0:
+                        dx,dz = guard.dir_x, guard.dir_z
+                        angle = .36 if guard.pause_ticks > guard.pause_duration/2 else -.36
+                        guard.face(guard.x + dx*math.cos(angle)-dz*math.sin(angle),
+                                   guard.z + dx*math.sin(angle)+dz*math.cos(angle))
                     guard.pause_ticks -= 1
                 else:
                     tx, tz = guard.waypoints[guard.wp_index]
@@ -2899,6 +3200,11 @@ class CellBlockSession:
         if self.tunnel_open:
             self.tunnel_digger = ""
             self.tunnel_mode = ""
+            for role in ROLES:
+                if self.underground(role) and "use" in inputs.get(role, {}).get("held", ()):
+                    if foundations.target(self, role) and self.active_dig_tool(role):
+                        self.swing_until[role] = self.ticks + HZ // 4
+                    foundations.dig(self, role, HZ)
             ready = [
                 role for role in ROLES
                 if role in self.tunnel_traversed
@@ -2970,10 +3276,10 @@ class CellBlockSession:
                 self.tunnel_open = True
                 self.tunnel_digger = ""
                 self.tunnel_mode = ""
-                self.consume_item(digger, tool_id)
-                self.push_event("Tunnel OPEN! Crawl to the coast together", "good")
+                # Preserve the remaining tool durability for the lower floor.
+                self.push_event("Entrada aberta · desçam às fundações", "good")
                 for p in self.players.values():
-                    p.feedback = "Tunnel complete! Press E at the hole to escape to the coast"
+                    p.feedback = "Entrada aberta · E para descer às fundações"
             else:
                 self.push_event(f"Tunnel stage {self.tunnel_stage}/{self.tunnel['stages']} complete", "good")
                 for p in self.players.values():
@@ -2985,12 +3291,23 @@ class CellBlockSession:
         if self.schedule == phase:
             return
         self.schedule = phase
+        self.life.phase(self,phase)
+        self.arrival_ticks = 0
+        self.absent.clear()
+        self.follow.clear()
+        self.follow_hold = dict.fromkeys(ROLES, 0)
+        if phase == "roll_call":
+            self.rest_training = dict.fromkeys(ROLES, 0)
+            self.shift = dict.fromkeys(ROLES, "")
+        if phase in ("recreation", "lockdown"):
+            self.open_doors.difference_update(("staff_gate", "director_entry", "kitchen_gate", "linen_gate"))
         self.sleeping.clear()
         if phase in CALLS:
             for guard in self.guards:
                 if guard.state == "frisking":
                     guard.state = "patrol"
                     guard.frisk_role = ""
+        self.attended.clear()
         self.escort_paths.clear()
         self.escorts.clear()
         for guard in self.guards:
@@ -2999,24 +3316,34 @@ class CellBlockSession:
         if phase in CALLS:
             self.push_event("Meal call - follow the escort" if phase == "meal_call"
                             else "Lights out soon - return to your cell", "warn")
-        for role, player in self.players.items():
-            if role in self.tunnel_ready or role in self.boat_boarded:
-                continue
-            if phase in ("meal_time", "lockdown"):
-                dest = MESS_SEATS[role] if phase == "meal_time" else self.spawns[role]
-                arrived = (self.tile_at(player.pos) == "f" if phase == "meal_time" else
-                           self.tile_at(player.pos) == "." and abs(player.x - dest[0]) < 3)
-                if not arrived:
-                    self.cancel_minigame(role, "Recalled by officers")
-                    self.reading.pop(role, None)
-                    player.x, player.z = dest
-                    self._sync_carried_positions(role)
+        if phase in ("meal_time", "lockdown"):
+            for role in ROLES:
+                if not self._arrived(role):
+                    self.absent.add(role)
+                    self.push_event(f"{role} em falta · busca no setor", "warn")
+                    if not self.underground(role):
+                        self.dispatch_nearest_guard(self.players[role].pos, role, "Busca local")
+
+    def _arrived(self, role):
+        if self.schedule in ("meal_call", "meal_time"):
+            return self.tile_at(self.players[role].pos) == "f"
+        return self.tile_at(self.players[role].pos) == "." and abs(self.players[role].x - self.spawns[role][0]) < 3
 
     def _escort_move(self, role, held):
         player = self.players[role]
-        if role in self.tunnel_ready or role in self.boat_boarded:
+        if self.underground(role) or role in self.tunnel_ready or role in self.boat_boarded:
             return held
-        dest = MESS_SEATS[role] if self.schedule == "meal_call" else self.spawns[role]
+        dest = self.seats[role] if self.schedule in ("meal_call", "meal_time") else self.spawns[role]
+        if set(held) & {"up", "down", "left", "right"}:
+            self.follow.discard(role)
+            self.escort_paths.pop(role, None)
+            self.follow_hold[role] = 0
+        elif "use" in held and not self.minigames[role]:
+            self.follow_hold[role] += 1
+            if self.follow_hold[role] >= HZ // 2:
+                self.follow.add(role)
+        else:
+            self.follow_hold[role] = 0
         if self.guards and role not in self.escorts:
             available = [g for g in self.guards if g not in self.escorts.values()]
             if available:
@@ -3029,25 +3356,33 @@ class CellBlockSession:
         if guard:
             guard.state = "escort"
             if math.dist(player.pos, dest) < 2:
-                post = (dest[0], 7.5 if self.schedule == "night_call" else 30.5)
+                post = (dest[0], 7.5 if self.schedule in ("night_call", "lockdown") else 30.5)
                 if self.navigate_guard(guard, *post, 1.6):
                     guard.face(*player.pos)
+            elif role in self.follow and math.dist(guard.pos, player.pos) < 3.5:
+                self.navigate_guard(guard, *dest, 2.45)
             elif math.dist(guard.pos, player.pos) > 1.3:
                 self.navigate_guard(guard, *player.pos, 2.4)
             else:
                 guard.face(*player.pos)
-        # Manual control takes priority. Resume the route when movement stops.
-        if set(held) & {"up", "down", "left", "right", "use"} or self.minigames[role]:
-            self.escort_paths.pop(role, None)
+        if role not in self.follow or self.minigames[role]:
             return held
         if role not in self.escort_paths:
-            path, exact = self._guard_route(player.pos, dest)
+            queue = self.queue[role] if self.schedule == "meal_call" and player.z < 29 else dest
+            path, exact = self._guard_route(player.pos, queue, escorted=True)
+            if exact and queue != dest:
+                tail, exact = self._guard_route(queue, dest, escorted=True)
+                path.extend([queue, *tail])
             self.escort_paths[role] = [*path, dest] if exact else path
         path = self.escort_paths[role]
         while path and math.dist(player.pos, path[0]) < 0.09:
             path.pop(0)
         if not path:
             return held
+        for point in path[:2]:
+            tile = self.tile_at(point)
+            if tile in self.doors and math.dist(point, player.pos) < 1.7:
+                self.attended.add(self.doors[tile]["id"])
         dx, dz = path[0][0] - player.x, path[0][1] - player.z
         keys = []
         if abs(dx) > 0.055:
@@ -3073,6 +3408,9 @@ class CellBlockSession:
             self.escorts.clear()
             self.guards_disabled = not self.guards_disabled
             self.guards = [] if self.guards_disabled else [Guard(spec) for spec in self._map_data["guards"]]
+            if self.life.shift:
+                for guard in self.guards:
+                    self.life.assign(guard)
             self.push_event("Debug: guards off" if self.guards_disabled else "Patrols restored", "warn")
         if menu == "restart":
             self.reset_match()
@@ -3089,6 +3427,16 @@ class CellBlockSession:
         self.ticks += 1
         phase, _ = self.routine_state()
         self._schedule_change(phase if self.reunited and not self.doors_override else "")
+        self._hold_thresholds()
+        if self.schedule in CALLS:
+            if all(self._arrived(r) for r in ROLES):
+                self.arrival_ticks += 1
+                if self.arrival_ticks >= 3 * HZ:
+                    self.day_start -= round(self.routine_state()[1] * HZ)
+                    phase, _ = self.routine_state()
+                    self._schedule_change(phase)
+            else:
+                self.arrival_ticks = 0
 
         for role in ROLES:
             player = self.players[role]
@@ -3138,11 +3486,21 @@ class CellBlockSession:
         for noise in self.noises:
             noise["ttl"] -= 1
 
+        self.attended.clear()
         for role, player in self.players.items():
             held = inputs.get(role, {}).get("held", ())
-            if self.schedule in CALLS:
+            if self.schedule in CALLS or (role in self.absent and role in self.escorts):
                 held = self._escort_move(role, held)
+            previous = player.pos
             self.move(role, held)
+            if self.ticks < self.wet_until[role] and self.ticks % 16 == 0 and previous != player.pos:
+                self.footprints.append((player.x + (.08 if self.ticks % 32 else -.08), player.z, self.ticks))
+            if role in self.absent and self._arrived(role):
+                self.absent.discard(role)
+                self.follow.discard(role)
+                self.escort_paths.pop(role, None)
+                if officer := self.escorts.pop(role, None):
+                    officer.state = "patrol"
             self._check_loan(role)
             if role in self.reading and self.near_inspection(player.pos) != self.reading[role]:
                 del self.reading[role]
@@ -3152,6 +3510,8 @@ class CellBlockSession:
         sight = self.partner_visible()
         for role in ROLES:
             for action in inputs.get(role, {}).get("press", ()):
+                if action == "use" and self.schedule in CALLS and not self.underground(role) and not self.minigames[role] and self.near_activity(role) and self.near_activity(role)["id"] not in ("locker", "tool_rack"):
+                    continue
                 self.act(role, action, sight)
 
         self.update_minigames(inputs)
@@ -3170,12 +3530,17 @@ class CellBlockSession:
     # --- Contextual Prompt & Per-Role View ---
 
     def context_prompt(self, role, phase):
+        if self.underground(role):
+            return foundations.prompt(self, role)
         if self.near_bed(role):
             return "Waiting for partner - move to cancel" if role in self.sleeping else "E   Sleep together  /  Q+E   Mattress"
         if self.is_being_frisked(role):
             return "Hold still · guard frisking"
         if self.minigames[role] is not None:
             return ""
+        station = self.near_activity(role)
+        if station and station["id"] in services.SERVICES:
+            return "E   " + station["name"]
         if role in self.boat_boarded:
             return f"On board boat ({len(self.boat_boarded)}/2) · E or move to disembark"
         if self.near_starting_door(role):
@@ -3192,9 +3557,9 @@ class CellBlockSession:
                 if self.near_tunnel_entry(role):
                     if self.tunnel_covered:
                         return "T   Pull rug back to use tunnel"
-                    return "E   Crawl to coast  ·  T   Cover hole with rug"
+                    return "E   Descer às fundações  ·  T   Cobrir com o tapete"
                 if self.near_tunnel_exit(role):
-                    return f"E   Crawl back to cell  ·  Coastal exit ({len(self.tunnel_ready)}/2)"
+                    return f"E   Voltar às fundações  ·  Saída para a costa ({len(self.tunnel_ready)}/2)"
             elif self.near_tunnel_entry(role):
                 if self.tunnel_covered:
                     return f"T   Pull rug back ({self.tunnel_stage}/{self.tunnel['stages']} hidden)"
@@ -3216,7 +3581,7 @@ class CellBlockSession:
                     return "Boat damaged · bring Boat Timber from Storage"
                 return f"E   Align timber plank (Slot {self.boat_slot or '-'})"
             if self.near_boat_test(role) and self.boat_timber_delivered and not self.boat_repaired:
-                return "E   Pull Dock Support Test Lever"
+                return f"Pressão {self.boat_target_slot} · avisa o parceiro e testa com E"
         if self.reunited:
             lp = self.near_lockpick_door(role)
             if lp:
@@ -3250,7 +3615,10 @@ class CellBlockSession:
             if stash["items"]:
                 return f"E   Retrieve from {stash['name']}"
         if pt and not pt["item"] and self.inventory[role]:
-            return f"E   Pass item through {pt['name']}"
+            other = SMUG if role == NAV else NAV
+            item = self.items[self.inventory[role][min(self.selected_slot[role], len(self.inventory[role])-1)]]
+            status = "livre" if self.can_carry(other, item["category"]) else "cheio"
+            return f"E   {item['name']} → {pt['name']} · {other} {status}"
         if self.near_power_station(role):
             if self.blackout_ticks > 0:
                 return f"BLACKOUT ACTIVE ({math.ceil(self.blackout_ticks / HZ)}s)"
@@ -3289,6 +3657,30 @@ class CellBlockSession:
         npc = self.talkable_npc(role)
         return f"E   Talk to {npc.name}" if npc else ""
 
+    def effort(self, role):
+        mg = self.minigames[role] or {}
+        if mg.get("station_id") in ("gym", "kitchen", "workshop") and "cursor" in mg:
+            return round(mg["cursor"], 3)
+        if mg.get("station_id") == "mining":
+            return round(math.sin(min(1., mg["cooldown"]/.32)*math.pi), 3)
+        if mg.get("kind") == "boat_pressure":
+            return round(mg["pressure"], 3)
+        return -1
+
+    def activity_pose(self, role):
+        if self.bulky[role]:
+            return "carry"
+        if role in self.sleeping:
+            return "sleeping"
+        if self.tunnel_digger == role or self.ticks < self.swing_until[role]:
+            return "mining"
+        activity = self.minigames[role] or {}
+        if activity.get("kind") in ("job", "gym"):
+            return activity["station_id"]
+        if self.tray_cover_ticks[role] > TRAY_ALIBI_TICKS - 2 * HZ:
+            return "eating"
+        return activity.get("kind", "")
+
     def view(self, role):
         player = self.players[role]
         tile = self.tile_at(player.pos)
@@ -3300,7 +3692,7 @@ class CellBlockSession:
         hud = {
             "in_cell": tile == ".",
             "near_door": self.near_starting_door(role),
-            "signal_menu": player.signal_menu,
+            "signal_menu": player.signal_menu, "pipe_connected": self.pipe_connected(),
             "received": player.received,
             "feedback": player.feedback,
             "crouching": self.crouching[role],
@@ -3453,7 +3845,9 @@ class CellBlockSession:
             "guards_disabled": self.guards_disabled,
             "doors_override": self.doors_override,
             "game": GAME,
-            "map_version": self.map_version,
+            "map_version": self.map_version, "pose": self.activity_pose(role), "effort": self.effort(role),
+            "footprints": [(x,z,1-(self.ticks-t)/(5*HZ)) for x,z,t in self.footprints
+                           if self.ticks-t < 5*HZ and math.dist(player.pos, (x,z)) < 12],
             "mode": self.mode,
             "victory": self.victory,
             "role": role,
@@ -3511,8 +3905,19 @@ class CellBlockSession:
                 "remaining": round(remaining, 1),
                 "access": access,
                 "clock": self.prison_clock(),
+                "following": role in self.follow, "absent": role in self.absent,
+                "delivery": self.delivery(), "shift": self.shift[role],
+                "emergency": max(0, (self.emergency_until - self.ticks) // HZ),
+                "alert": max(0, (self.alert_until.get(self.sector_of(role), 0) - self.ticks) // HZ),
+                "permit": max(0, (self.permits[role] - self.ticks) // HZ),
             },
-            "layer": 1,
+            "life": {"warning": self.life.alert(self,role), "strikes": self.life.strikes[role],
+                     "shift": self.life.shift, "impound": len(self.impound[role]), "linen": max(0, (self.linen[role]-self.ticks)//HZ),
+                     "reputation": self.economy_sys.get_opinion(role, "hustler_1"),
+                     "clues": sorted(self.clues[role]), "logbook": self.logbook[-1:]},
+            "foundations": foundations.snapshot(self) if self.underground(role) else {},
+            "pipe": self.pipe_message[role] if self.signal_until[role] > self.ticks else "",
+            "layer": -1 if self.underground(role) else 1,
             "hud": hud,
             "sector": self.sectors.get(tile, "cell_block"),
         }
@@ -3551,6 +3956,9 @@ class CellBlockSession:
         result["partner_in_sight"] = self.partner_visible()
         if result["partner_in_sight"] or (self.reunited and self.can_see(player.pos, other_player.pos)):
             result["partner"] = other_player.pos
+            result["partner_pose"] = self.activity_pose(other)
+            result["partner_effort"] = self.effort(other)
+        result["exchange"] = self.exchange_view(role, other, result["partner_in_sight"])
         result["partner_info"] = {
             "role": other,
             "sector": self.sectors.get(self.tile_at(other_player.pos), "cell_block"),

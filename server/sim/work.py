@@ -4,7 +4,7 @@ import random
 
 def start(job_id):
     mode = {"mining": "strike", "harvest": "balance", "gardening": "balance"}.get(job_id, "press")
-    return dict(mode=mode, step=0, cursor=0.0, center=random.uniform(0.38, 0.72),
+    return dict(job=job_id, heat=0., bed=0, valve=0, mode=mode, step=0, cursor=0.0, center=random.uniform(0.38, 0.72),
                 width=0.18 if mode == "strike" else 0.27, speed=0.38, progress=0.0,
                 armed=False, holding=False, cooldown=0.0, misses=0, result="", feedback={
                     "strike": "Strike when the needle crosses the copper seam",
@@ -15,6 +15,12 @@ def start(job_id):
 
 def tick(mg, held, tapped, dt):
     """Return hit, miss, complete or None. One input edge can score at most once."""
+    if mg.get("job") == "workshop":
+        mg["heat"] = max(0, mg["heat"] + dt * (.55 if held and mg["armed"] else -.48))
+        if mg["heat"] >= 1:
+            mg.update(misses=mg["misses"]+1, cursor=0., holding=False, armed=False,
+                      feedback="Sobreaquecimento · deixa arrefecer", cooldown=.8, result="miss", heat=.85)
+            return "miss"
     if not mg["armed"]:
         mg["armed"] = not held
         return
@@ -30,7 +36,7 @@ def tick(mg, held, tapped, dt):
     elif mode == "balance":
         mg["cursor"] = min(1.0, max(0.0, mg["cursor"] + dt * (0.53 if held else -0.37)))
         distance = abs(mg["cursor"] - mg["center"])
-        if distance <= mg["width"] / 2:
+        if distance <= mg["width"] / 2 and mg.get("bed") == mg.get("valve"):
             mg["progress"] += dt / 0.85
         elif mg["cursor"] < 1:
             mg["progress"] = max(0, mg["progress"] - dt * 0.25)
@@ -57,6 +63,8 @@ def tick(mg, held, tapped, dt):
         mg["result"] = "miss"
         return "miss"
     mg["step"] += 1
+    if mg.get("job") == "harvest":
+        mg["bed"] = 1 - mg["bed"]
     mg["result"] = "hit"
     if mg["step"] == 3:
         return "complete"
@@ -66,5 +74,7 @@ def tick(mg, held, tapped, dt):
         mg["center"] = (mg["cursor"] + random.uniform(0.35, 0.65)) % 1
     else:
         mg["center"] = random.uniform(0.31, 0.46) if mg["center"] > 0.5 else random.uniform(0.61, 0.79)
+    if mg.get("job") == "kitchen":
+        mg["center"] = (.36,.68,.49)[mg["step"]]
     mg["width"] *= 0.88
     return "hit"

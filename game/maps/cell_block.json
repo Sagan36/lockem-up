@@ -1,10 +1,10 @@
 {
-  "version": 8,
+  "version": 11,
   "layout": [
     "#####################################~~~~~~~~~~~~~~~~~~~~~~~~",
     "#.....#.....#.....#.....#.....#.....#~~~~~~~~~~~~~~~~~~~~~~~~",
     "#.OOO.#.OOO.#.OOO.#.OOO.#.OOO.#.OOO.#~~~~~~~~~~~~~~~~~~~~~~~~",
-    "#.....#.....#.....#.....#.....#.....#~~~~~~~~~~~~~~~~~~~~~~~~",
+    "#X....#X....#X....#X....#X....#X....#~~~~~~~~~~~~~~~~~~~~~~~~",
     "#.....#.....#.....#.....#.....#.....#~~~~~~~~~~~~~~~~~~~~~~~~",
     "#.....#.....#.....#.....#.....#.....#~~~~~~~~~~~~~~~~~~~~~~~~",
     "###n#####=#####=#####=#####=#####s###########################",
@@ -16,56 +16,56 @@
     "#:::::::::::::::::|:::::::::::::::::#WOOWOOWOOWOOWOOWOOWOOWW#",
     "#:::::::::::::::::#:::::::::::::::::#WWWWWWWWWWWWWWWWWWWWWWW#",
     "###############AA###BB###############WWWWWWWWWWWWWWWWWWWWWWW#",
-    "#mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm#WUUUWWWWWWWWWWWWWWUUUWW#",
-    "#mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm#WWWWWWWWWWWWWWWWWWWWWWW#",
+    "#mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmZWUUUWWWWWWWWWWWWWWUUUWW#",
+    "#mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmZWWWWWWWWWWWWWWWWWWWWWWW#",
     "#################YY###########################II#############",
-    "#ccccccccccccccccyyccccccccccccccccc#ttttttttttt#HHHHHHHHHHH#",
-    "#ccccccccccccccccyyccccccccccccccccc#tLLLtttFFFt#HH|||HH|||H#",
-    "#ccccXXccccccccccccccccccccXXccccccc#ttttttttttt#HHHHHHHHHHH#",
-    "#ccccXXccccccccccXXXcccccccXXccccccc#ttttKKKtttt#HHHHHHHHHHH#",
-    "#ccccccccccccccccXXXccccccccccccccccEtttttttttttHHHHHHHHHHHH#",
+    "#XTX#XOX#ccccccccyyccccccccccccccccc#ttttttttttt#HHHHHHHHHHH#",
+    "#VVV#CCC#ccccccccyyccccccccccccccccc#tLLLtttFFFt#HH|||HH|||H#",
+    "#VVV#CCC#ccccccccccccccccccXXccccccc#ttttttttttt#HHHHHHHHHHH#",
+    "#VVV#CCC#ccccccccXXXcccccccXXccccccc#ttttKKKtttt#HHHHHHHHHHH#",
+    "##VV##CC#ccccccccXXXccccccccccccccccEtttttttttttHHHHHHHHHHHH#",
     "#cccccccccccccccccccccccccccccccccccEtttttttttttHHHHHHHHHHHH#",
     "#cccccccccXXccccccccccccXXcccccccccc#ttttttttttt#HHHHHHHHHHH#",
     "#cccccccccXXccccccccccccXXcccccccccc#ttttttttttt#HHHHHHHHHHH#",
     "#ccccccccccccccccyyccccccccccccccccc#ttttttttttt#HH|||HH|||H#",
-    "#ccccccccccccccccyyccccccccccccccccc#tTTTttttXXt#HHHHHHHHHHH#",
-    "#ccccccccccccccccyyccccccccccccccccc#ttttttttttt#HHHHHHHHHHH#",
-    "####ll###########hh############qq########RR###########NN#####",
-    "#bbbbbbbbb#fffffffffffffff#ggggggggg#RRRRRRRRRRR#NNNNNNNNNNN#",
-    "#bbbbbbbbb#fffffffffffffff#ggggggggg#RRTTTRRLLLR####NNNNXXNN#",
-    "#bFFbbbbbb#fTTTTfffffTTTTf#gLLLggggg#RRRRRRRRRRR####NNNNNNNN#",
-    "#bbbbbbFFb#fffffffffffffff#ggggggggg#RRRRRRRRRRR#NNNNNNNNN###",
+    "#ccccccccccccccccyyccccccccccccccccc#tTTTttttXXt#zXXzzzzzzXX#",
+    "#ccccccccccccccccyyccccccccccccccccc#ttttttttttt#zzzzzzzzzzz#",
+    "####ll#00########hh############qq########RR###########66#####",
+    "#XXbbbbbbX#fffffffffffffff7999999999GRRRRRRRRRRR#NNNNNNNNNNN#",
+    "#bbbbbbbbb#fffffffffffffff7999999999GRRTTTRRLLLR####NNNNXXNN#",
+    "#bFFbbbbbb#fTTTTfffffTTTTf#####88####RRRRRRRRRRR####NNNNNNNN#",
+    "#bbbbbbFFb#fffffffffffffff#ggggggggX#RRRRRRRRRRR#NNNNNNNNN###",
     "#bbbbbbbbb#fTTTTfffffTTTTf#ggggggggg#RRRRRRRRRRR#NNNNNNNNN###",
     "#bFFbbbbbb#fffffffffffffff#ggggggUUg#RRRRRRRRRRR#NNNNNNNNNNN#",
-    "#bbbbbbbbb#ffffKKKKKKKffff#ggggggggg#RRRRRRRRRRRNNNNNNNNNNNN#",
-    "#bbbbbTTTb#fffffffffffffff#ggggggggg#RRRRRRRRRRRNNNNNNNNNNNN#",
-    "#bbbbbbbbb#######MM############DD####RRRRRRRRRRR#NNNNNNNNNNN#",
-    "#bbbbbbbbbJaaaaaaaaaaaaaaa#uuuuuuuuu#RRRRRRRRRRR#NNNNNNNNNNN#",
-    "#bbbbbbbbbJaaaaaaaaaaaaaaa#uuuuuuuuu#RRRRRRRRRRR#NNNNNNNNN###",
-    "#bbbbbbbbb#aUUUaaaaaaaaaaa#uXXXuuuuu#RRRRRRRRRRR####NNNNNN###",
-    "####rr#####aaaaaaaaaaaaaaa#uuuuuuuuu#RRRRRRRRRRR####NNNNNN###",
-    "#iiiiiiiii#aaaaaaaaaaXXaaa#uuuuuuuuu#RRTTTRRLLLR#NNNNNNNNN###",
+    "#bbbbbbbbb#ffffKKKKKKKffff#ggggggggg#RRRRRRRRRRR#NNNNNNNNNNN#",
+    "#bbbbbTTTb#fffffffffffffff#ggggggggg#RRRRRRRRRRR#NNNNNNNNNNN#",
+    "#bbbbbbbbb#######MM###22|######DD####RRRRRRRRRRR#NNNNNNNNNNN#",
+    "#bbbbbbbbbJaaaaaaaaaXX33334uuuuuuuXX#RRRRRRRRRRR#NNNNNNNNNNN#",
+    "#bbbbbbbbbJaaaaaaaaa3333334uuuuuuuuu#RRRRRRRRRRR#NNNNNNNNN###",
+    "#bbbbbbbbb#aUUUaaaaa333333#uXXXuuuuu#RRRRRRRRRRR####NNNNNN###",
+    "####rr#####aaaaaaaaa333333#uuuuuuuuu#RRRRRRRRRRR####NNNNNN###",
+    "#XXiiiiiii#aaaaaaaaaaXXaaa#uuuuuuuuu#RRTTTRRLLLR#NNNNNNNNN###",
     "#iiiiiiiii#aaaaaaaaaaXXaaa#uuuuuuXXu#RRRRRRRRRRR#NUUUNNNXXNN#",
     "#iiiiiiiii#aaLLLaaaaaaaaaaduuuuuuuuu#RRRRRRRRRRR#NNNNNNNNNNN#",
-    "#iLLLiiiii#aaaaaaaaaaaaaaaduuuuuuuuu#########################",
-    "#iiiiiiiii#aaaaaaaaaaaaaaa#uUUuuuuuu#~~~~~~~~~~~~~~~~~~~~~~~~",
-    "#iiiiiiiii#aaaaaaaaaaaaaaa#uuuuuuuuu#~~~~~~~~~~~~~~~~~~~~~~~~",
-    "###############pp#############ee#####~~~~~~~~~~~~~~~~~~~~~~~~",
-    "#vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv#~~~~~~~~~~~~~~~~~~~~~~~~",
-    "#vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvS~~~~~~~~~~~~~~~~~~~~~~~~",
-    "#vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvS~~~~~~~~~~~~~~~~~~~~~~~~",
-    "#vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv#~~~~~~~~~~~~~~~~~~~~~~~~",
-    "########kk############jj#############~~~~~~~~~~~~~~~~~~~~~~~~",
-    "~~~~#ooooooooooooooooooooooooooo#~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-    "~~~~#oooooooXXoooooooooooooXXooo#~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-    "~~~~#oooooooXXoooooooooooooooooo#~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-    "~~~~#ooooooooooooooooooooooooooo#~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-    "~~~~#ooooooooooooooooooooooooooo#~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-    "~~~~#################wwww########~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-    "~~~~~~~~~~~~~~~~~~~~~wwww~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-    "~~~~~~~~~~~~~~~~~~~~~wwww~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-    "~~~~~~~~~~~~~~~~~~~~~wwww~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-    "~~~~~~~~~~~~~~~~~~~~~wwwwQQQQ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+    "#iLLLiiiii#aaaaaaaaaaaaaaaduuuuuuuuu##################xx#####",
+    "#iiiiiiiii#aaaaaaaaaaaaaaa#uUUuuuuuu5xxxxxxxxxxxxxxxxxxx####~",
+    "#iiiiiiiii#XXXaaaaaaXaaaaa#uuuuuuuuu5xxxxxxxxxxxxxxxxxxx####~",
+    "###############pp#############ee############################~",
+    "#vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv#~~#####################~",
+    "#vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvS~~#####################~",
+    "#vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvS~~#####################~",
+    "#vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv#~~####__!__!_$__!__####~",
+    "########kk############jj#############~~####_###########_####~",
+    "~~~~#ooooooooooooooooooooooooooo#~~~~~~####_###########_####~",
+    "~~~~#oooooooXXoooooooooooooXXooo#~~~~~~#____###########____#~",
+    "~~~~#oooooooXXoooooooooooooooooo#~~~~~~#____###########____#~",
+    "~~~~#ooooooooooooooooooooooooooo#~~~~~~####_###########_####~",
+    "~~~~#ooooooooooooooooooooooooooo#~~~~~~####_###########_####~",
+    "~~~~#################wwww########~~~~~~####__%_____&____####~",
+    "~~~~~~~~~~~~~~~~~~~~~wwww~~~~~~~~~~~~~~#####################~",
+    "~~~~~~~~~~~~~~~~~~~~~wwww~~~~~~~~~~~~~~#####################~",
+    "~~~~~~~~~~~~~~~~~~~~~wwww~~~~~~~~~~~~~~#####################~",
+    "~~~~~~~~~~~~~~~~~~~~~wwwwQQQQ~~~~~~~~~~#####################~",
     "~~~~~~~~~~~~~~~~~~~~~wwwwQQQQ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
     "~~~~~~~~~~~~~~~~~~~~~wwww~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
     "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
@@ -85,68 +85,399 @@
     "right_outer": [27.5, 4.5]
   },
   "sectors": {
-    "dorm": {"name": "Dormitory", "tiles": "WI", "guide": "South to commissary", "anchor": [47.5, 15.5]},
-    "exchange": {"name": "Commissary", "tiles": "tE", "guide": "East to greenhouse / South to boxing club", "anchor": [42.5, 24.5]},
-    "garden": {"name": "Greenhouse", "tiles": "H", "guide": "South to quarry / West to shop", "anchor": [54.5, 23.5]},
-    "ring": {"name": "Boxing Club", "tiles": "R", "guide": "North to shop / East to quarry", "anchor": [42.5, 36.5]},
-    "quarry": {"name": "Stone Quarry", "tiles": "N", "guide": "Mine stone for pay / West to boxing club", "anchor": [54.5, 37.5]},
-    "cell_block": {"name": "Cell Block", "tiles": ".:=|+PnsAB", "guide": "The lower gates lead to the courtyard", "anchor": [16.5, 12.5]},
-    "corridor": {"name": "Corridor", "tiles": "mY", "guide": "The courtyard gate stays open after reunion", "anchor": [17.5, 16.5]},
-    "courtyard": {"name": "Courtyard", "tiles": "cy", "guide": "East to shop and quarry / South to mess hall", "anchor": [17.5, 26.5]},
-    "mess_hall": {"name": "Mess Hall", "tiles": "fh", "guide": "Courtyard north / Maintenance south", "anchor": [17.5, 33.5]},
-    "library": {"name": "Library", "tiles": "blJ", "guide": "Courtyard north / Director's Office south", "anchor": [5.5, 36.5]},
-    "director": {"name": "Director's Office", "tiles": "ir", "guide": "Inspect the island plan / Library north", "anchor": [5.5, 45.5]},
-    "security": {"name": "Security", "tiles": "gq", "guide": "Courtyard north / Storage south", "anchor": [31.5, 34.5]},
-    "maintenance": {"name": "Maintenance", "tiles": "aM", "guide": "Mess Hall north / Storage east / Perimeter south", "anchor": [17.5, 46.5]},
-    "storage": {"name": "Storage", "tiles": "uDd", "guide": "Security north / Maintenance west / Perimeter south", "anchor": [30.5, 45.5]},
-    "perimeter": {"name": "Perimeter", "tiles": "vpeS", "guide": "Take either marked path south to the coast", "anchor": [16.5, 52.5]},
-    "coast": {"name": "Coast", "tiles": "okj", "guide": "Follow the shoreline east to the dock", "anchor": [8.5, 58.5]},
-    "dock": {"name": "Dock", "tiles": "w", "guide": "Abandoned boat / Return north along the dock", "anchor": [22.5, 64.5]}
+    "dorm": {
+      "name": "Dormitório",
+      "tiles": "WIZ",
+      "guide": "South to commissary",
+      "anchor": [47.5, 15.5]
+    },
+    "exchange": {
+      "name": "Loja",
+      "tiles": "tE",
+      "guide": "East to greenhouse / South to boxing club",
+      "anchor": [42.5, 24.5]
+    },
+    "garden": {
+      "name": "Estufa",
+      "tiles": "H",
+      "guide": "South to quarry / West to shop",
+      "anchor": [54.5, 23.5]
+    },
+    "ring": {
+      "name": "Boxe",
+      "tiles": "R",
+      "guide": "North to shop / East to quarry",
+      "anchor": [42.5, 36.5]
+    },
+    "quarry": {
+      "name": "Pedreira",
+      "tiles": "N",
+      "guide": "Mine stone for pay / West to boxing club",
+      "anchor": [54.5, 37.5]
+    },
+    "cell_block": {
+      "name": "Bloco de celas",
+      "tiles": ".:=|+PnsAB",
+      "guide": "The lower gates lead to the courtyard",
+      "anchor": [16.5, 12.5]
+    },
+    "corridor": {
+      "name": "Galeria",
+      "tiles": "mY",
+      "guide": "The courtyard gate stays open after reunion",
+      "anchor": [17.5, 16.5]
+    },
+    "courtyard": {
+      "name": "Praça",
+      "tiles": "cy",
+      "guide": "East to shop and quarry / South to mess hall",
+      "anchor": [17.5, 26.5]
+    },
+    "mess_hall": {
+      "name": "Refeitório",
+      "tiles": "fh",
+      "guide": "Courtyard north / Maintenance south",
+      "anchor": [17.5, 33.5]
+    },
+    "library": {
+      "name": "Biblioteca",
+      "tiles": "blJ0",
+      "guide": "Courtyard north / Director's Office south",
+      "anchor": [5.5, 36.5]
+    },
+    "director": {
+      "name": "Direção",
+      "tiles": "ir",
+      "guide": "Inspect the island plan / Library north",
+      "anchor": [5.5, 45.5]
+    },
+    "security": {
+      "name": "Segurança",
+      "tiles": "gq8",
+      "guide": "Courtyard north / Storage south",
+      "anchor": [31.5, 34.5]
+    },
+    "maintenance": {
+      "name": "Oficina",
+      "tiles": "aM",
+      "guide": "Mess Hall north / Storage east / Perimeter south",
+      "anchor": [17.5, 46.5]
+    },
+    "storage": {
+      "name": "Armazém",
+      "tiles": "uDd",
+      "guide": "Security north / Maintenance west / Perimeter south",
+      "anchor": [30.5, 45.5]
+    },
+    "perimeter": {
+      "name": "Perímetro",
+      "tiles": "vpeS",
+      "guide": "Take either marked path south to the coast",
+      "anchor": [16.5, 52.5]
+    },
+    "coast": {
+      "name": "Costa",
+      "tiles": "okj",
+      "guide": "Follow the shoreline east to the dock",
+      "anchor": [8.5, 58.5]
+    },
+    "dock": {
+      "name": "Cais",
+      "tiles": "w",
+      "guide": "Abandoned boat / Return north along the dock",
+      "anchor": [22.5, 64.5]
+    },
+    "visits": {
+      "name": "Visitas",
+      "tiles": "V",
+      "anchor": [2.5, 20.5],
+      "guide": "Troca favores por informações"
+    },
+    "clinic": {
+      "name": "Enfermaria",
+      "tiles": "C",
+      "anchor": [6.5, 20.5],
+      "guide": "Recupera antes de trabalhar"
+    },
+    "reception": {
+      "name": "Receção",
+      "tiles": "9G7",
+      "anchor": [32.5, 30.5],
+      "guide": "Acesso ao recreio e ao depósito"
+    },
+    "changing": {
+      "name": "Vestiário",
+      "tiles": "z6",
+      "anchor": [53.5, 27.5],
+      "guide": "Controlo de saída da pedreira"
+    },
+    "loading": {
+      "name": "Expedição",
+      "tiles": "x5",
+      "anchor": [45.5, 47.5],
+      "guide": "Passagem industrial para o armazém"
+    },
+    "laundry": {
+      "name": "Lavandaria",
+      "tiles": "324",
+      "anchor": [23.5, 42.5],
+      "guide": "Cozinha a norte, armazém a leste"
+    },
+    "underground": {
+      "name": "Fundações",
+      "tiles": "_!$%&",
+      "anchor": [41.5, 56.5],
+      "guide": "Norte terra e escoras / Sul rocha e sensores"
+    }
   },
   "doors": {
-    "I": {"id": "dorm_entry", "name": "Dormitory", "access": "passage"},
-    "E": {"id": "east_annex", "name": "East Annex", "access": "passage"},
-    "n": {"id": "n", "name": "Navigator's Cell", "access": "tutorial"},
-    "s": {"id": "s", "name": "Smuggler's Cell", "access": "tutorial"},
-    "A": {"id": "A", "name": "West Gallery Gate", "access": "tutorial"},
-    "B": {"id": "B", "name": "East Gallery Gate", "access": "tutorial"},
-    "Y": {"id": "Y", "name": "Courtyard Gate", "access": "tutorial"},
-    "h": {"id": "mess_entry", "name": "Mess Hall", "access": "passage"},
-    "l": {"id": "library_entry", "name": "Library", "access": "passage"},
-    "q": {"id": "security_entry", "name": "Security", "access": "passage"},
-    "r": {"id": "director_entry", "name": "Director's Office", "access": "passage"},
-    "M": {"id": "maintenance_door", "name": "Maintenance", "access": "manual"},
-    "D": {"id": "storage_door", "name": "Storage", "access": "manual"},
-    "d": {"id": "storage_link", "name": "Maintenance / Storage", "access": "passage"},
-    "p": {"id": "perimeter_west", "name": "Perimeter", "access": "passage"},
-    "e": {"id": "perimeter_east", "name": "Perimeter", "access": "passage"},
-    "J": {"id": "library_shortcut", "name": "Library / Maintenance", "access": "restricted"},
-    "S": {"id": "service_exit", "name": "Service Exit", "access": "restricted"},
-    "k": {"id": "coast_west", "name": "Coast West", "access": "passage"},
-    "j": {"id": "coast_east", "name": "Dock Path", "access": "passage"}
+    "I": {
+      "id": "dorm_entry",
+      "name": "Dormitory",
+      "access": "passage"
+    },
+    "E": {
+      "id": "east_annex",
+      "name": "East Annex",
+      "access": "passage"
+    },
+    "n": {
+      "id": "n",
+      "name": "Navigator's Cell",
+      "access": "tutorial"
+    },
+    "s": {
+      "id": "s",
+      "name": "Smuggler's Cell",
+      "access": "tutorial"
+    },
+    "A": {
+      "id": "A",
+      "name": "West Gallery Gate",
+      "access": "tutorial"
+    },
+    "B": {
+      "id": "B",
+      "name": "East Gallery Gate",
+      "access": "tutorial"
+    },
+    "Y": {
+      "id": "Y",
+      "name": "Courtyard Gate",
+      "access": "tutorial"
+    },
+    "h": {
+      "id": "mess_entry",
+      "name": "Mess Hall",
+      "access": "passage"
+    },
+    "l": {
+      "id": "library_entry",
+      "name": "Library",
+      "access": "passage"
+    },
+    "q": {
+      "id": "security_entry",
+      "name": "Security",
+      "access": "passage"
+    },
+    "r": {
+      "id": "director_entry",
+      "name": "Director's Office",
+      "access": "manual"
+    },
+    "M": {
+      "id": "maintenance_door",
+      "name": "Maintenance",
+      "access": "manual"
+    },
+    "D": {
+      "id": "storage_door",
+      "name": "Storage",
+      "access": "manual"
+    },
+    "d": {
+      "id": "storage_link",
+      "name": "Maintenance / Storage",
+      "access": "passage"
+    },
+    "p": {
+      "id": "perimeter_west",
+      "name": "Perimeter",
+      "access": "passage"
+    },
+    "e": {
+      "id": "perimeter_east",
+      "name": "Perimeter",
+      "access": "passage"
+    },
+    "J": {
+      "id": "library_shortcut",
+      "name": "Library / Maintenance",
+      "access": "restricted"
+    },
+    "S": {
+      "id": "service_exit",
+      "name": "Service Exit",
+      "access": "restricted"
+    },
+    "k": {
+      "id": "coast_west",
+      "name": "Coast West",
+      "access": "passage"
+    },
+    "j": {
+      "id": "coast_east",
+      "name": "Dock Path",
+      "access": "passage"
+    },
+    "Z": {
+      "id": "residential",
+      "name": "Galeria residencial",
+      "access": "passage"
+    },
+    "G": {
+      "id": "rec_gate",
+      "name": "Recreio",
+      "access": "passage"
+    },
+    "7": {
+      "id": "mess_side",
+      "name": "Saída lateral",
+      "access": "passage"
+    },
+    "8": {
+      "id": "staff_gate",
+      "name": "Arquivo de segurança",
+      "access": "manual"
+    },
+    "6": {
+      "id": "inspection",
+      "name": "Revista",
+      "access": "passage"
+    },
+    "5": {
+      "id": "freight",
+      "name": "Expedição",
+      "access": "manual"
+    },
+    "2": {
+      "id": "kitchen_gate",
+      "name": "Serviço de cozinha",
+      "access": "manual"
+    },
+    "4": {
+      "id": "linen_gate",
+      "name": "Entrega de roupa",
+      "access": "manual"
+    },
+    "0": {
+      "id": "reading_entry",
+      "name": "Reading Room",
+      "access": "passage"
+    }
   },
   "points": {
-    "reunion": {"kind": "checkpoint", "at": [17.5, 16.5]},
-    "library_sign": {"kind": "sign", "at": [5.0, 27.5], "label": "LIBRARY"},
-    "mess_sign": {"kind": "sign", "at": [18.0, 27.5], "label": "MESS HALL"},
-    "security_sign": {"kind": "sign", "at": [32.0, 27.5], "label": "SECURITY"},
-    "director_sign": {"kind": "sign", "at": [5.0, 41.5], "label": "DIRECTOR"},
-    "maintenance_sign": {"kind": "sign", "at": [18.0, 39.5], "label": "MAINTENANCE"},
-    "storage_sign": {"kind": "sign", "at": [32.0, 39.5], "label": "STORAGE"},
-    "perimeter_sign": {"kind": "sign", "at": [16.0, 50.5], "label": "PERIMETER"},
-    "coast_sign": {"kind": "sign", "at": [9.0, 55.5], "label": "COAST"},
-    "dock_sign": {"kind": "sign", "at": [23.0, 59.5], "label": "DOCK"},
-    "yard_contact": {"kind": "contact", "at": [18.5, 26.5]},
-    "mess_west_watch": {"kind": "contact", "at": [15.5, 31.5]},
-    "mess_east_watch": {"kind": "contact", "at": [20.5, 31.5]},
-    "coast_rendezvous": {"kind": "contact", "at": [8.5, 58.5]},
-    "library_note": {"kind": "inspect", "at": [6.5, 36.5], "label": "Maintenance note", "text": "Maintenance is south of the mess hall. Its library shortcut is locked."},
-    "island_plan": {"kind": "inspect", "at": [4.5, 45.5], "label": "Island plan", "text": "From the perimeter, follow the east coast path to the old dock."},
-    "old_boat": {"kind": "inspect", "at": [24.5, 64.5], "label": "Abandoned boat", "text": "The hull is damaged. The storage room has timber."}
+    "reunion": {
+      "kind": "checkpoint",
+      "at": [17.5, 16.5]
+    },
+    "library_sign": {
+      "kind": "sign",
+      "at": [5.0, 27.5],
+      "label": "LIBRARY"
+    },
+    "mess_sign": {
+      "kind": "sign",
+      "at": [18.0, 27.5],
+      "label": "MESS HALL"
+    },
+    "security_sign": {
+      "kind": "sign",
+      "at": [32.0, 27.5],
+      "label": "SECURITY"
+    },
+    "director_sign": {
+      "kind": "sign",
+      "at": [5.0, 41.5],
+      "label": "DIRECTOR"
+    },
+    "maintenance_sign": {
+      "kind": "sign",
+      "at": [18.0, 39.5],
+      "label": "MAINTENANCE"
+    },
+    "storage_sign": {
+      "kind": "sign",
+      "at": [32.0, 39.5],
+      "label": "STORAGE"
+    },
+    "perimeter_sign": {
+      "kind": "sign",
+      "at": [16.0, 50.5],
+      "label": "PERIMETER"
+    },
+    "coast_sign": {
+      "kind": "sign",
+      "at": [9.0, 55.5],
+      "label": "COAST"
+    },
+    "dock_sign": {
+      "kind": "sign",
+      "at": [23.0, 59.5],
+      "label": "DOCK"
+    },
+    "yard_contact": {
+      "kind": "contact",
+      "at": [18.5, 26.5]
+    },
+    "mess_west_watch": {
+      "kind": "contact",
+      "at": [15.5, 31.5]
+    },
+    "mess_east_watch": {
+      "kind": "contact",
+      "at": [20.5, 31.5]
+    },
+    "coast_rendezvous": {
+      "kind": "contact",
+      "at": [8.5, 58.5]
+    },
+    "library_note": {
+      "kind": "inspect",
+      "at": [6.5, 36.5],
+      "label": "Maintenance note",
+      "text": "Maintenance is south of the mess hall. Its library shortcut is locked."
+    },
+    "island_plan": {
+      "kind": "inspect",
+      "at": [5.7, 44.6],
+      "label": "Island plan",
+      "text": "From the perimeter, follow the east coast path to the old dock."
+    },
+    "old_boat": {
+      "kind": "inspect",
+      "at": [24.5, 64.5],
+      "label": "Abandoned boat",
+      "text": "The hull is damaged. The storage room has timber."
+    }
   },
   "patrols": {
-    "corridor_guard": [[16.5, 12.5], [16.5, 15.5], [17.5, 19.5], [16.5, 26.5], [17.5, 35.5]],
-    "service_guard": [[31.5, 25.5], [31.5, 34.5], [31.5, 40.5], [30.5, 45.5], [30.5, 51.5], [17.5, 52.5]]
+    "corridor_guard": [
+      [16.5, 12.5],
+      [16.5, 15.5],
+      [17.5, 19.5],
+      [16.5, 26.5],
+      [17.5, 35.5]
+    ],
+    "service_guard": [
+      [31.5, 25.5],
+      [31.5, 34.5],
+      [31.5, 40.5],
+      [30.5, 45.5],
+      [30.5, 51.5],
+      [17.5, 52.5]
+    ]
   },
   "guards": [
     {
@@ -158,7 +489,12 @@
       "fov_deg": 82.0,
       "hearing_range": 7.0,
       "pause": 1.8,
-      "waypoints": [[6.5, 8.5], [14.5, 8.5], [14.5, 12.5], [6.5, 12.5]]
+      "waypoints": [
+        [6.5, 8.5],
+        [14.5, 8.5],
+        [14.5, 12.5],
+        [6.5, 12.5]
+      ]
     },
     {
       "id": "gallery_east",
@@ -169,7 +505,12 @@
       "fov_deg": 82.0,
       "hearing_range": 7.0,
       "pause": 1.8,
-      "waypoints": [[30.5, 8.5], [22.5, 8.5], [22.5, 12.5], [30.5, 12.5]]
+      "waypoints": [
+        [30.5, 8.5],
+        [22.5, 8.5],
+        [22.5, 12.5],
+        [30.5, 12.5]
+      ]
     },
     {
       "id": "quarry_patrol",
@@ -180,7 +521,13 @@
       "fov_deg": 80,
       "hearing_range": 6.0,
       "pause": 2.2,
-      "waypoints": [[54.5, 33.5], [56.5, 33.5], [56.5, 40.5], [53.5, 40.5], [53.5, 33.5]]
+      "waypoints": [
+        [54.5, 33.5],
+        [56.5, 33.5],
+        [56.5, 40.5],
+        [53.5, 40.5],
+        [53.5, 33.5]
+      ]
     },
     {
       "id": "courtyard_patrol",
@@ -191,7 +538,12 @@
       "fov_deg": 88.0,
       "hearing_range": 8.0,
       "pause": 1.5,
-      "waypoints": [[15.5, 19.5], [15.5, 26.5], [26.5, 26.5], [26.5, 19.5]]
+      "waypoints": [
+        [15.5, 19.5],
+        [15.5, 26.5],
+        [26.5, 26.5],
+        [26.5, 19.5]
+      ]
     },
     {
       "id": "mess_patrol",
@@ -202,7 +554,13 @@
       "fov_deg": 85.0,
       "hearing_range": 7.5,
       "pause": 2.0,
-      "waypoints": [[18.5, 31.5], [25.5, 31.5], [25.5, 37.5], [11.5, 37.5], [11.5, 31.5]]
+      "waypoints": [
+        [18.5, 31.5],
+        [25.5, 31.5],
+        [25.5, 37.5],
+        [11.5, 37.5],
+        [11.5, 31.5]
+      ]
     },
     {
       "id": "security_patrol",
@@ -213,38 +571,157 @@
       "fov_deg": 85.0,
       "hearing_range": 8.0,
       "pause": 1.4,
-      "waypoints": [[31.5, 31.5], [31.5, 36.5], [27.5, 36.5], [27.5, 31.5], [31.5, 30.5], [31.5, 27.5]]
+      "waypoints": [
+        [29.5, 33.5],
+        [31.5, 36.5],
+        [27.5, 36.5],
+        [27.5, 33.5]
+      ]
+    },
+    {
+      "id": "dock_patrol",
+      "name": "Harbour Watch",
+      "sector": "dock",
+      "speed": 1.85,
+      "vision_range": 6.2,
+      "fov_deg": 74,
+      "hearing_range": 8,
+      "pause": 2.2,
+      "waypoints": [
+        [14.5, 58.5],
+        [21.5, 58.5],
+        [23.5, 59.5],
+        [23.5, 63.5],
+        [22.5, 63.5],
+        [22.5, 58.5]
+      ]
     }
   ],
   "items": [
-    {"id": "copper_wire", "name": "Copper Wire", "category": "concealable", "position": [6.5, 12.5], "contraband": true},
-    {"id": "metal_spoon", "name": "Metal Spoon", "category": "concealable", "position": [14.5, 33.5], "max_durability": 100, "contraband": true},
-    {"id": "garden_trowel", "name": "Garden Trowel", "category": "concealable", "position": [28.5, 25.5], "max_durability": 100, "contraband": true},
-    {"id": "service_key", "name": "Service Key", "category": "discreet", "position": [31.5, 33.5], "max_durability": 100, "contraband": true},
-    {"id": "duct_tape", "name": "Duct Tape", "category": "discreet", "position": [14.5, 46.5], "contraband": false},
-    {"id": "boat_timber", "name": "Boat Timber", "category": "bulky", "position": [32.5, 43.5], "contraband": true}
+    {
+      "id": "copper_wire",
+      "name": "Copper Wire",
+      "category": "concealable",
+      "position": [6.5, 12.5],
+      "contraband": true
+    },
+    {
+      "id": "metal_spoon",
+      "name": "Metal Spoon",
+      "category": "concealable",
+      "position": [14.5, 33.5],
+      "max_durability": 100,
+      "contraband": true
+    },
+    {
+      "id": "garden_trowel",
+      "name": "Garden Trowel",
+      "category": "concealable",
+      "position": [28.5, 25.5],
+      "max_durability": 100,
+      "contraband": true
+    },
+    {
+      "id": "service_key",
+      "name": "Service Key",
+      "category": "discreet",
+      "position": [31.5, 33.5],
+      "max_durability": 100,
+      "contraband": true
+    },
+    {
+      "id": "duct_tape",
+      "name": "Duct Tape",
+      "category": "discreet",
+      "position": [14.5, 46.5],
+      "contraband": false
+    },
+    {
+      "id": "boat_timber",
+      "name": "Boat Timber",
+      "category": "bulky",
+      "position": [32.5, 43.5],
+      "contraband": true
+    }
   ],
   "stashes": [
-    {"id": "nav_mattress", "name": "Cell Mattress", "position": [3.5, 3.3], "capacity": 4},
-    {"id": "smug_mattress", "name": "Cell Mattress", "position": [33.5, 3.3], "capacity": 4}
+    {
+      "id": "nav_mattress",
+      "name": "Cell Mattress",
+      "position": [3.5, 3.3],
+      "capacity": 4
+    },
+    {
+      "id": "smug_mattress",
+      "name": "Cell Mattress",
+      "position": [33.5, 3.3],
+      "capacity": 4
+    }
   ],
   "pass_throughs": [
-    {"id": "gallery_bars", "name": "Gallery Bars", "position": [18.5, 10.5]}
+    {
+      "id": "gallery_bars",
+      "name": "Gallery Bars",
+      "position": [18.5, 10.5]
+    },
+    {
+      "id": "trays",
+      "name": "Janela de tabuleiros",
+      "position": [24.5, 38.5]
+    }
   ],
   "distractors": [
-    {"id": "laundry_cart", "name": "Laundry Cart", "position": [12.5, 12.5], "radius": 7.0, "duration": 6.0, "cooldown": 14.0},
-    {"id": "tray_rack", "name": "Tray Rack", "position": [22.5, 34.5], "radius": 8.0, "duration": 6.0, "cooldown": 15.0},
-    {"id": "air_compressor", "name": "Air Compressor", "position": [15.5, 44.5], "radius": 8.5, "duration": 7.0, "cooldown": 16.0}
+    {
+      "id": "laundry_cart",
+      "name": "Laundry Cart",
+      "position": [12.5, 12.5],
+      "radius": 7.0,
+      "duration": 6.0,
+      "cooldown": 14.0
+    },
+    {
+      "id": "tray_rack",
+      "name": "Tray Rack",
+      "position": [24.5, 33.5],
+      "radius": 8.0,
+      "duration": 6.0,
+      "cooldown": 15.0
+    },
+    {
+      "id": "air_compressor",
+      "name": "Air Compressor",
+      "position": [15.5, 44.5],
+      "radius": 8.5,
+      "duration": 7.0,
+      "cooldown": 16.0
+    }
   ],
   "ambient_masks": [
-    {"id": "kitchen_hood", "name": "Kitchen Exhaust", "position": [18.5, 35.5], "radius": 5.5, "cycle": 16.0, "active": 7.0},
-    {"id": "boiler_hum", "name": "Boiler Hum", "position": [19.5, 47.5], "radius": 6.0, "cycle": 18.0, "active": 8.0}
+    {
+      "id": "kitchen_hood",
+      "name": "Kitchen Exhaust",
+      "position": [18.5, 35.5],
+      "radius": 5.5,
+      "cycle": 16.0,
+      "active": 7.0
+    },
+    {
+      "id": "boiler_hum",
+      "name": "Boiler Hum",
+      "position": [17.5, 47.5],
+      "radius": 6.0,
+      "cycle": 18.0,
+      "active": 8.0
+    }
   ],
   "tunnel": {
     "entry": [1.6, 4.8],
     "exit": [8.5, 58.5],
     "required_item": "metal_spoon",
-    "stages": 3
+    "stages": 3,
+    "lower_entry": [41.5, 56.5],
+    "lower_exit": [57.5, 56.5],
+    "chute": [43.5, 56.5]
   },
   "boat": {
     "hull_station": [24.3, 64.5],
@@ -267,18 +744,102 @@
     }
   },
   "activities": {
-    "tool_rack": {"name": "Pickaxe rack", "position": [51.5, 39.5]},
-    "mining": {"name": "Quarry shift", "position": [56.5, 36.5]},
-    "shop": {"name": "Commissary", "position": [42.5, 22.5]},
-    "boxing": {"name": "Bag training", "position": [42.5, 36.5]},
-    "harvest": {"name": "Harvest", "position": [54.5, 23.5]},
-    "gardening": {"name": "Garden beds", "position": [7.5, 27.5]},
-    "kitchen": {"name": "Kitchen shift", "position": [13.5, 36.5]},
-    "workshop": {"name": "Workshop", "position": [23.5, 41.5]},
-    "gym": {"name": "Yard Gym (Bench Press)", "position": [10.5, 22.0]},
-    "pool": {"name": "Pool Table", "position": [3.8, 24.0]},
-    "cafeteria": {"name": "Serving Counter", "position": [18.5, 35.5]},
-    "library": {"name": "Library Study Desk", "position": [7.5, 38.5]}
+    "tool_rack": {
+      "name": "Pickaxe rack",
+      "position": [51.5, 39.5]
+    },
+    "mining": {
+      "name": "Quarry shift",
+      "position": [56.5, 36.5]
+    },
+    "shop": {
+      "name": "Commissary",
+      "position": [42.5, 22.5]
+    },
+    "boxing": {
+      "name": "Bag training",
+      "position": [42.5, 36.5]
+    },
+    "harvest": {
+      "name": "Harvest",
+      "position": [54.5, 23.5]
+    },
+    "gardening": {
+      "name": "Garden beds",
+      "position": [7.5, 27.5]
+    },
+    "kitchen": {
+      "name": "Kitchen shift",
+      "position": [13.5, 36.5]
+    },
+    "workshop": {
+      "name": "Workshop",
+      "position": [23.5, 41.5]
+    },
+    "gym": {
+      "name": "Yard Gym (Bench Press)",
+      "position": [10.5, 22.0]
+    },
+    "pool": {
+      "name": "Pool Table",
+      "position": [4.0, 25.5]
+    },
+    "cafeteria": {
+      "name": "Serving Counter",
+      "position": [18.5, 35.5]
+    },
+    "library": {
+      "name": "Library Study Desk",
+      "position": [7.5, 38.5]
+    },
+    "board": {
+      "name": "Quadro de turnos",
+      "position": [20.5, 19.5]
+    },
+    "visit": {
+      "name": "Visitas",
+      "position": [2.5, 20.5]
+    },
+    "clinic": {
+      "name": "Recuperar",
+      "position": [6.5, 20.5]
+    },
+    "bench": {
+      "name": "Descansar",
+      "position": [26.5, 27.5]
+    },
+    "depot": {
+      "name": "Apreensões",
+      "position": [34.5, 30.5]
+    },
+    "permit": {
+      "name": "Autorizações",
+      "position": [28.5, 30.5]
+    },
+    "linen": {
+      "name": "Transporte de roupa",
+      "position": [21.5, 40.5]
+    },
+    "craft": {
+      "name": "Construir escora",
+      "position": [12.5, 44.5]
+    },
+    "chute": {
+      "name": "Entrega ao subsolo",
+      "position": [15.5, 42.5]
+    },
+    "dump": {
+      "name": "Compostagem",
+      "position": [50.5, 24.5]
+    },
+    "cabinet": {
+      "name": "Chave de serviço",
+      "position": [31.5, 33.5]
+    },
+    "locker": {
+      "name": "Devolução",
+      "position": [52.5, 28.5]
+    }
   },
   "power_station": {
     "name": "Power Station Breakers",
@@ -318,7 +879,7 @@
       "sweep_deg": 78.0,
       "range": 7.5,
       "fov_deg": 52.0,
-      "speed": 0.50
+      "speed": 0.5
     },
     {
       "id": "tower_dock",
@@ -334,30 +895,163 @@
   ],
   "brawl": {
     "position": [20.5, 33.5],
-    "brawlers": ["brawler_bruno", "brawler_rico"],
+    "brawlers": [
+      "brawler_bruno",
+      "brawler_rico"
+    ],
     "radius": 9.5,
     "duration": 14.0,
     "cooldown": 28.0
   },
   "npcs": [
-    {"id": "left_inner", "name": "Inmate 102", "archetype": "inmate", "home": [9.5, 4.5], "yard": [15.5, 20.5], "canteen": [13.5, 31.5]},
-    {"id": "left_outer", "name": "Inmate 103", "archetype": "inmate", "home": [15.5, 4.5], "yard": [21.5, 20.5], "canteen": [16.5, 31.5]},
-    {"id": "right_inner", "name": "Inmate 104", "archetype": "inmate", "home": [21.5, 4.5], "yard": [23.5, 23.0], "canteen": [22.5, 31.5]},
-    {"id": "right_outer", "name": "Inmate 105", "archetype": "inmate", "home": [27.5, 4.5], "yard": [30.5, 22.5], "canteen": [24.5, 33.5]},
-    {"id": "athlete_1", "name": "Tank", "archetype": "athlete", "home": [39, 9.5], "yard": [9.2, 21.2], "canteen": [14.5, 35.5]},
-    {"id": "athlete_2", "name": "Diesel", "archetype": "athlete", "home": [42, 9.5], "yard": [11.8, 21.0], "canteen": [16.5, 35.5]},
-    {"id": "athlete_3", "afternoon": [41.5, 35.5], "name": "Vance", "archetype": "athlete", "home": [45, 9.5], "yard": [13.2, 21.8], "canteen": [20.5, 35.5]},
-    {"id": "athlete_4", "name": "Koda", "archetype": "athlete", "home": [48, 9.5], "yard": [9.5, 22.8], "canteen": [22.5, 35.5]},
-    {"id": "hustler_1", "afternoon": [42.5, 20.5], "name": "Slick Eddie", "archetype": "hustler", "home": [51, 9.5], "yard": [4.6, 23.2], "canteen": [17.5, 33.5]},
-    {"id": "hustler_2", "name": "Milo", "archetype": "hustler", "home": [54, 9.5], "yard": [4.6, 25.0], "canteen": [18.5, 33.5]},
-    {"id": "brawler_bruno", "name": "Bruno", "archetype": "brawler", "home": [57, 9.5], "yard": [20.5, 26.5], "canteen": [19.8, 33.5]},
-    {"id": "brawler_rico", "name": "Rico", "archetype": "brawler", "home": [39, 13.5], "yard": [21.8, 26.5], "canteen": [21.2, 33.5]},
-    {"id": "bookworm_1", "name": "Arthur", "archetype": "bookworm", "home": [42, 13.5], "yard": [5.5, 33.5], "canteen": [12.5, 33.5]},
-    {"id": "bookworm_2", "name": "Leo", "archetype": "bookworm", "home": [45, 13.5], "yard": [4.5, 35.5], "canteen": [13.5, 33.5]},
-    {"id": "yard_walker_1", "afternoon": [55.5, 22.5], "name": "Gabe", "archetype": "inmate", "home": [48, 13.5], "yard": [31.5, 24.5], "canteen": [19.5, 31.5]},
-    {"id": "yard_walker_2", "afternoon": [54.5, 38.5], "name": "Sam", "archetype": "inmate", "home": [51, 13.5], "yard": [29.5, 26.5], "canteen": [23.5, 31.5]},
-    {"id": "yard_walker_3", "name": "Cruz", "archetype": "inmate", "home": [54, 13.5], "yard": [14.5, 26.5], "canteen": [12.5, 35.5]},
-    {"id": "canteen_cook", "name": "Chef Sal", "archetype": "cook", "home": [18.5, 37.4], "yard": [18.5, 37.4], "canteen": [18.5, 37.4]}
+    {
+      "id": "left_inner",
+      "name": "Inmate 102",
+      "archetype": "inmate",
+      "home": [9.5, 4.5],
+      "yard": [15.5, 20.5],
+      "canteen": [13.5, 31.5]
+    },
+    {
+      "id": "left_outer",
+      "name": "Inmate 103",
+      "archetype": "inmate",
+      "home": [15.5, 4.5],
+      "yard": [21.5, 20.5],
+      "canteen": [16.5, 31.5]
+    },
+    {
+      "id": "right_inner",
+      "name": "Inmate 104",
+      "archetype": "inmate",
+      "home": [21.5, 4.5],
+      "yard": [23.5, 23.0],
+      "canteen": [22.5, 31.5]
+    },
+    {
+      "id": "right_outer",
+      "name": "Inmate 105",
+      "archetype": "inmate",
+      "home": [27.5, 4.5],
+      "yard": [30.5, 22.5],
+      "canteen": [24.5, 33.5]
+    },
+    {
+      "id": "athlete_1",
+      "name": "Tank",
+      "archetype": "athlete",
+      "home": [39, 9.5],
+      "yard": [9.6, 21.2],
+      "canteen": [14.5, 35.5]
+    },
+    {
+      "id": "athlete_2",
+      "name": "Diesel",
+      "archetype": "athlete",
+      "home": [42, 9.5],
+      "yard": [11.8, 21.0],
+      "canteen": [16.5, 35.5]
+    },
+    {
+      "id": "athlete_3",
+      "afternoon": [41.5, 35.5],
+      "name": "Vance",
+      "archetype": "athlete",
+      "home": [45, 9.5],
+      "yard": [13.2, 21.8],
+      "canteen": [20.5, 35.5]
+    },
+    {
+      "id": "athlete_4",
+      "name": "Koda",
+      "archetype": "athlete",
+      "home": [48, 9.5],
+      "yard": [9.5, 22.8],
+      "canteen": [22.5, 35.5]
+    },
+    {
+      "id": "hustler_1",
+      "afternoon": [42.5, 20.5],
+      "name": "Slick Eddie",
+      "archetype": "hustler",
+      "home": [51, 9.5],
+      "yard": [4.6, 23.5],
+      "canteen": [17.5, 33.5]
+    },
+    {
+      "id": "hustler_2",
+      "name": "Milo",
+      "archetype": "hustler",
+      "home": [54, 9.5],
+      "yard": [4.6, 25.0],
+      "canteen": [18.5, 33.5]
+    },
+    {
+      "id": "brawler_bruno",
+      "name": "Bruno",
+      "archetype": "brawler",
+      "home": [57, 9.5],
+      "yard": [20.5, 26.5],
+      "canteen": [19.8, 33.5]
+    },
+    {
+      "id": "brawler_rico",
+      "name": "Rico",
+      "archetype": "brawler",
+      "home": [39, 13.5],
+      "yard": [21.8, 26.5],
+      "canteen": [21.2, 33.5]
+    },
+    {
+      "id": "bookworm_1",
+      "name": "Arthur",
+      "archetype": "bookworm",
+      "home": [42, 13.5],
+      "yard": [5.5, 33.5],
+      "canteen": [12.5, 33.5]
+    },
+    {
+      "id": "bookworm_2",
+      "name": "Leo",
+      "archetype": "bookworm",
+      "home": [45, 13.5],
+      "yard": [4.5, 35.5],
+      "canteen": [13.5, 33.5]
+    },
+    {
+      "id": "yard_walker_1",
+      "afternoon": [55.5, 22.5],
+      "name": "Gabe",
+      "archetype": "inmate",
+      "home": [48, 13.5],
+      "yard": [31.5, 24.5],
+      "canteen": [19.5, 31.5]
+    },
+    {
+      "id": "yard_walker_2",
+      "afternoon": [54.5, 38.5],
+      "name": "Sam",
+      "archetype": "inmate",
+      "home": [51, 13.5],
+      "yard": [29.5, 26.5],
+      "canteen": [23.5, 31.5]
+    },
+    {
+      "id": "yard_walker_3",
+      "name": "Cruz",
+      "archetype": "inmate",
+      "home": [54, 13.5],
+      "yard": [14.5, 26.5],
+      "canteen": [12.5, 35.5]
+    },
+    {
+      "id": "canteen_cook",
+      "name": "Chef Sal",
+      "archetype": "cook",
+      "home": [18.5, 37.4],
+      "yard": [18.5, 37.4],
+      "canteen": [18.5, 37.4]
+    }
   ],
   "acoustics": {
     "wall": 0.3,
@@ -365,5 +1059,86 @@
     "closed_door": 0.4,
     "open_door": 1.0,
     "cover": 0.6
+  },
+  "flow": {
+    "pier": [23.0, 60.0],
+    "seats": {
+      "Navigator": [16.5, 33.5],
+      "Smuggler": [19.5, 33.5]
+    },
+    "queue": {
+      "Navigator": [17.5, 28.5],
+      "Smuggler": [18.5, 28.5]
+    },
+    "ring": [42.5, 36.5],
+    "rails": [55.0, 30],
+    "beds": [
+      [51, 21],
+      [57, 21],
+      [51, 24],
+      [57, 24]
+    ],
+    "signs": [
+      [8.9, 23.5, "VISITAS +", 2, 0],
+      [17.9, 18.7, "PRAÇA", 1, 0],
+      [18, 27.5, "REFEITÓRIO", 1, 0],
+      [5.1, 28.5, "BIBLIOTECA", 1, 0],
+      [30.8, 28.5, "RECEÇÃO", 1, 0],
+      [35, 22.9, "LOJA", 0, 0],
+      [47.4, 22.6, "ESTUFA", 0, 1],
+      [54.8, 27.5, "PEDREIRA", 1, 1],
+      [42, 28.3, "RINGUE", 1, 0],
+      [46.9, 18.4, "DORMITÓRIO", 3, 0],
+      [31.5, 31.4, "SEGURANÇA", 1, 2],
+      [5, 41.5, "DIREÇÃO", 1, 2],
+      [18.4, 40.1, "LAVANDARIA", 0, 1],
+      [27.5, 45.9, "OFICINA", 2, 1],
+      [34.6, 47.5, "EXPEDIÇÃO", 0, 1],
+      [54.8, 45.5, "CARGA", 1, 1],
+      [30.5, 48.5, "PERÍMETRO", 1, 2],
+      [22.9, 58.6, "CAIS", 1, 2],
+      [17.9, 16.3, "PÁTIO", 1, 0],
+      [39.0, 16.5, "CELAS", 2, 0]
+    ],
+    "fixtures": [
+      [1, 3, "desk"],
+      [7, 3, "shelf"],
+      [13, 3, "desk"],
+      [19, 3, "shelf"],
+      [25, 3, "desk"],
+      [31, 3, "shelf"],
+      [1, 18, "phone"],
+      [3, 18, "phone"],
+      [7, 18, "medicine"],
+      [5, 18, "medicine"],
+      [35, 33, "files"],
+      [1, 43, "files"],
+      [2, 43, "files"],
+      [34, 39, "drums"],
+      [35, 39, "drums"],
+      [20, 39, "washer"],
+      [1, 30, "shelf"],
+      [2, 30, "shelf"],
+      [9, 30, "shelf"],
+      [50, 27, "locker"],
+      [51, 27, "locker"],
+      [58, 27, "locker"],
+      [59, 27, "locker"],
+      [11, 48, "drums"],
+      [12, 48, "drums"],
+      [13, 48, "drums"],
+      [20, 48, "drums"],
+      [21, 39, "washer"]
+    ],
+    "lights": [
+      [2.5, 19.5, "ffd595"],
+      [6.5, 19.5, "bdfff6"],
+      [21, 43, "a5ecff"],
+      [31, 30.5, "ffbf6e"],
+      [52, 28.5, "ffcd82"],
+      [41, 47.5, "ffa652"],
+      [50, 47.5, "ffa652"],
+      [23.5, 60.5, "ffc176"]
+    ]
   }
 }

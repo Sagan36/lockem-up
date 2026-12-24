@@ -37,6 +37,8 @@ class UndergroundSystem:
         tspec = item_spec(tool.get("item_id", tool_key))
         if int(tspec.get("dig_tier", 0)) < int(tdef["min_tier"]):
             return False, f"Tool too weak for {tdef['name']}"
+        if tdef.get("drop") and not inventory.can_carry(role, item_spec(tdef["drop"])["category"]):
+            return False, "Liberta espaço para a terra · G para largar"
         energy_need = float(tdef["energy"]) * dt
         if not vitals.spend_energy(role, energy_need):
             return False, "Out of energy to mine"

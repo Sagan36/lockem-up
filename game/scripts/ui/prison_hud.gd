@@ -13,6 +13,7 @@ const CRIMSON := Color("db3b30")
 const GOLD := Color("e8a628")
 const CELLMATES := ["left_inner", "left_outer", "right_inner", "right_outer"]
 
+var exchange_panel: Control
 var item_textures := {}
 var portraits: Dictionary = {}
 var state := {}
@@ -85,12 +86,19 @@ func _ready() -> void:
 	_build_top_right()
 	_build_bottom_dock_and_popups()
 	_build_bottom_right()
+	var exchange := _PaintBox.new()
+	exchange.position = Vector2(16,123)
+	exchange.size = Vector2(286,88)
+	exchange.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	exchange.paint_cb = _draw_exchange
+	add_child(exchange)
+	exchange_panel = exchange
 	hide()
 
 
-func configure_map(map_layout: Array, doors_data: Dictionary) -> void:
+func configure_map(map_layout: Array, doors_data: Dictionary, signs: Array = []) -> void:
 	if minimap:
-		minimap.configure_map(map_layout, doors_data)
+		minimap.configure_map(map_layout, doors_data, signs)
 
 
 func toggle_controls_help() -> void:
@@ -406,6 +414,7 @@ func apply_state(
 	objective_text = obj_text
 	prompt_text = act_text
 	item_textures = icons
+	exchange_panel.queue_redraw()
 
 	var is_nav := role == "Navigator"
 	var caps := int(state.get("captures", 0))
@@ -432,6 +441,11 @@ func apply_state(
 		alert_banner_label.text = "GUARDA REVISTANDO — FIQUE PARADO!"
 		alert_banner_label.modulate = Color("ff786e")
 		if ab_style: ab_style.border_color = CRIMSON
+		alert_banner.show()
+	elif not str(state.get("life",{}).get("warning","")).is_empty():
+		alert_banner_label.text = str(state.life.warning)
+		alert_banner_label.modulate = Color("ffc272")
+		if ab_style: ab_style.border_color = AMBER
 		alert_banner.show()
 	elif bool(power.get("blackout", false)):
 		alert_banner_label.text = "BLACKOUT (%ds) · CÂMERAS E HOLOFOTE OFFLINE" % int(ceil(float(power.get("remaining", 0.0))))
@@ -487,6 +501,8 @@ func apply_state(
 		var badge := "CELLMATE" if (arch == "inmate" and npc_id in CELLMATES) else arch.to_upper()
 		dialogue_speaker_label.text = speaker
 		dialogue_badge_label.text = badge
+		if dialogue.get("trust",0) > 0:
+			dialogue_badge_label.text = "%s · %d" % [dialogue.interest, dialogue.trust]
 		dialogue_text_label.text = str(dialogue.get("text", ""))
 		var hint_str := str(dialogue.get("hint", ""))
 		dialogue_hint_label.text = "Dica: " + hint_str
@@ -563,6 +579,34 @@ func _draw_riveted_plate(c: Control, r: Rect2, ch: float, fill := INTERIOR, fram
 		Steel.rivet(c, pt, 1.9)
 
 
+func _draw_exchange(c: Control) -> void:
+	var swap: Dictionary = state.get("exchange",{})
+	if swap.is_empty() or not state.get("minigame",{}).is_empty():
+		return
+	var font := Steel.display_font()
+	_draw_riveted_plate(c,Rect2(0,0,286,88),8)
+	var direct: bool = swap.direct
+	for i in 2:
+		var entry: Dictionary = swap.incoming if i else swap.outgoing
+		var text := ("PARCEIRO" if direct else "E  RECOLHER") if i else ("G  ENTREGAR" if direct else "G  DEPOSITAR")
+		var blocked: bool = not direct and not i and not swap.incoming.is_empty()
+		var y := 10+i*36
+		var icon: Texture2D = item_textures.get(entry.get("id",""))
+		if icon:
+			c.draw_texture_rect(icon,Rect2(11,y,32,32),false)
+		if blocked:
+			text = "OCUPADO"
+		elif entry.get("loan",false):
+			text = "EMPRÉSTIMO"
+		elif entry.get("full",false) and (direct or i):
+			text = "SEM ESPAÇO"
+			blocked = true
+		elif entry.is_empty():
+			text = "PARCEIRO" if direct and i else ("TABULEIRO" if i else "TU")
+		c.draw_string(font,Vector2(49,y+21),text,HORIZONTAL_ALIGNMENT_LEFT,99,13,CRIMSON if blocked else AMBER)
+		c.draw_string(font,Vector2(150,y+21),entry.get("name","—"),HORIZONTAL_ALIGNMENT_LEFT,125,14,Steel.PALE)
+
+
 func _draw_industrial_bottom_dock(c: Control) -> void:
 	var font := Steel.display_font()
 	var hud: Dictionary = state.get("hud", {})
@@ -585,6 +629,20 @@ func _draw_industrial_bottom_dock(c: Control) -> void:
 	var active_mic := voice_talking or bool(voice.get("talking", false))
 	var guard_risk := bool(voice.get("guard_risk", false))
 	var chips: Array = []
+	var day: Dictionary = state.get("routine", {})
+	var life: Dictionary = state.get("life", {})
+	if state.get("pipe", "") != "":
+		chips.append({"txt": "SINAL · " + str(state.pipe), "col": AMBER})
+	if day.get("delivery", false):
+		chips.append({"txt": "EXPEDIÇÃO ABERTA", "col": GOLD})
+	if int(day.get("permit", 0)) > 0:
+		chips.append({"txt": "PASSE %ds" % day.permit, "col": GOLD})
+	if int(life.get("impound", 0)) > 0:
+		chips.append({"txt": "DEPÓSITO %d" % life.impound, "col": AMBER})
+	if int(life.get("linen", 0)) > 0:
+		chips.append({"txt": "ROUPA %ds" % life.linen, "col": GOLD})
+	if int(day.get("emergency", 0)) > 0 or int(day.get("alert", 0)) > 0:
+		chips.append({"txt": "ALERTA %ds" % maxi(day.emergency, day.alert), "col": AMBER})
 	if state.get("doors_override", false):
 		chips.append({"txt": "DEBUG / OPEN", "col": AMBER})
 	if state.get("guards_disabled", false):
