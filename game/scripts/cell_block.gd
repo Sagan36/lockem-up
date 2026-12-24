@@ -8,9 +8,12 @@ const PrisonSFX := preload("res://scripts/audio/prison_sfx.gd")
 const Voice := preload("res://scripts/audio/voice.gd")
 const PrisonHUD := preload("res://scripts/ui/prison_hud.gd")
 const MinigameOverlay := preload("res://scripts/ui/minigame_overlay.gd")
+const Steel := preload("res://scripts/ui/industrial_ui.gd")
+const AtmosphereShader := preload("res://shaders/atmosphere_vignette.gdshader")
 const GAME := "cell-block-1"
 const ICONS := {"Triangle": "△", "Circle": "○", "Square": "□"}
 const PHASE_NAMES := {
+	"meal_call": "TO MESS HALL", "night_call": "TO CELLS", "afternoon": "AFTERNOON",
 	"free_time": "FREE TIME", "meal_time": "MEAL TIME", "lockdown": "LOCKDOWN",
 }
 const ACCESS_NAMES := {
@@ -35,6 +38,8 @@ var prisoners := {}
 var prisoner_targets := {}
 var target_zoom := DEFAULT_ZOOM
 var minigame_overlay: MinigameOverlay
+var atmosphere_overlay: ColorRect
+var atmosphere_mat: ShaderMaterial
 var pause_overlay: ColorRect
 var victory_overlay: ColorRect
 var victory_route_label: Label
@@ -54,14 +59,22 @@ func _ready() -> void:
 	get_window().title = "Lock’em Up"
 	get_window().min_size = Vector2i(800, 450)
 	get_window().focus_exited.connect(_on_focus_lost)
-	lobby.title_note = "PRISON ARCHITECT 2D"
-	lobby.play_hint = "Two players · Top-Down 2D · Proximity Voice, Guards, Frisking, Inventory & Acoustics"
+	lobby.title_note = "ONLINE CO-OP"
+	lobby.play_hint = "Hold V to talk. Nearby guards can hear you."
 	lobby.idle_back_caption = "Esc   Quit"
 	add_child(sfx)
 	add_child(voice)
 	voice.packet.connect(_send_voice)
 	$HUD/Top.hide()
 	$HUD/Bottom.hide()
+	atmosphere_overlay = ColorRect.new()
+	atmosphere_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	atmosphere_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	atmosphere_mat = ShaderMaterial.new()
+	atmosphere_mat.shader = AtmosphereShader
+	atmosphere_overlay.material = atmosphere_mat
+	atmosphere_overlay.hide()
+	$HUD.add_child(atmosphere_overlay)
 	$HUD.add_child(prison_hud)
 	minigame_overlay = MinigameOverlay.new()
 	$HUD.add_child(minigame_overlay)
@@ -71,6 +84,10 @@ func _ready() -> void:
 	lobby.connect_requested.connect(connect_room)
 	lobby.back.connect(back)
 	if block.build():
+		minigame_overlay.icons = block.assets.items
+		for player_kind in ["Navigator", "Smuggler"]:
+			prison_hud.portraits[player_kind] = block.assets.characters[player_kind]["front"][0]
+		prison_hud.configure_map(block.layout, block.raw_doors)
 		lobby.show_form()
 	else:
 		lobby.show_form("The Cell Block map could not load.")
@@ -132,6 +149,8 @@ func leave_room(message := "") -> void:
 	block.update_dynamic({})
 	sfx.reset_steps()
 	prison_hud.hide()
+	if atmosphere_overlay:
+		atmosphere_overlay.hide()
 	if minigame_overlay:
 		minigame_overlay.hide()
 	if pause_overlay:
@@ -165,7 +184,10 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or event.echo:
 		return
 	var key: Key = event.physical_keycode if event.physical_keycode else event.keycode
-	if key == KEY_ESCAPE and event.pressed:
+	if key in [KEY_X, KEY_O] and event.pressed and event.ctrl_pressed and (event.meta_pressed or event.shift_pressed) and role == Controls.NAV:
+		controls.taps[role].append("toggle_guards" if key == KEY_X else "toggle_doors")
+		get_viewport().set_input_as_handled()
+	elif key == KEY_ESCAPE and event.pressed:
 		if not role.is_empty():
 			var mode_now := str(view.get("mode", "play"))
 			if not view.get("minigame", {}).is_empty():
@@ -183,6 +205,9 @@ func _input(event: InputEvent) -> void:
 	elif key == KEY_V and not role.is_empty():
 		var can_talk := str(view.get("mode", "play")) == "play"
 		voice.set_talking(event.pressed and can_talk)
+		get_viewport().set_input_as_handled()
+	elif key == KEY_F1 and event.pressed and not role.is_empty():
+		prison_hud.toggle_controls_help()
 		get_viewport().set_input_as_handled()
 	elif key == KEY_F2 and event.pressed:
 		sfx.muted = not sfx.muted
@@ -220,6 +245,8 @@ func apply_view(next: Dictionary) -> void:
 		camera.position = local_avatar.position
 		camera.reset_smoothing()
 		prison_hud.show()
+		if atmosphere_overlay:
+			atmosphere_overlay.show()
 		lobby.hide()
 	var prev_view := view
 	var prev_mode := str(prev_view.get("mode", "play"))
@@ -373,7 +400,7 @@ func update_hud() -> void:
 	elif hud.in_cell and not view.reunited:
 		objective.text = "Leave your cell"
 	elif tun_stage > 0:
-		objective.text = "Finish digging the cell tunnel (%d/%d) with the Metal Spoon" % [tun_stage, tun_stages]
+		objective.text = "Finish digging the cell tunnel (%d/%d) with a digging tool" % [tun_stage, tun_stages]
 	elif view.reunited:
 		objective.text = sector.guide
 	elif view.sector == "corridor":
@@ -411,6 +438,8 @@ func update_hud() -> void:
 		var door: Dictionary = block.door_defs[access]
 		if access in view.doors:
 			hints.append("%s · Open both ways" % door.name)
+		elif view.get("reunited", false) and phase in ["meal_time", "lockdown"]:
+			hints.append(door.name + " / Locked by schedule")
 		elif door.access == "restricted":
 			if prompt.is_empty() or not prompt.contains(str(door.name)):
 				hints.append("%s · Restricted" % door.name)
@@ -461,6 +490,18 @@ func update_hud() -> void:
 	status.text = "    ·    ".join(hints)
 	var hud_action := "" if not view.get("minigame", {}).is_empty() else "   ·   ".join(action_hints)
 	prison_hud.apply_state(view, role, room_code, sector.name, objective.text, hud_action, block.assets.items)
+	if atmosphere_mat:
+		var vitals: Dictionary = hud.get("vitals", {})
+		var pheat := float(vitals.get("personal_heat", 0))
+		var is_frisk := bool(hud.get("frisked", false))
+		var is_blackout := bool(power.get("blackout", false))
+		var danger := 1.0 if is_frisk else clampf((pheat - 45.0) / 55.0, 0.0, 1.0)
+		atmosphere_mat.set_shader_parameter("danger_pulse", danger)
+		atmosphere_mat.set_shader_parameter("blackout_amount", 1.0 if is_blackout else 0.0)
+		var vig := 0.56 if is_blackout else (0.46 if phase == "lockdown" else (0.34 if phase == "meal_time" else 0.28))
+		atmosphere_mat.set_shader_parameter("vignette_strength", vig)
+		var mood := Color(0.18, 0.10, 0.04, 0.08) if phase == "meal_time" else (Color(0.05, 0.09, 0.18, 0.14) if phase == "lockdown" else Color(0.04, 0.08, 0.12, 0.05))
+		atmosphere_mat.set_shader_parameter("mood_tint", mood)
 
 
 func request_restart() -> void:
@@ -470,7 +511,8 @@ func request_restart() -> void:
 
 func _build_pause_overlay() -> void:
 	pause_overlay = ColorRect.new()
-	pause_overlay.color = Color(0.035, 0.06, 0.09, 0.78)
+	pause_overlay.color = Color("18100bd0")
+	pause_overlay.theme = Steel.button_theme()
 	pause_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 
 	var center := CenterContainer.new()
@@ -478,12 +520,7 @@ func _build_pause_overlay() -> void:
 	pause_overlay.add_child(center)
 
 	var card := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.07, 0.11, 0.15, 0.96)
-	style.border_color = Color("7bc9d4")
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(10)
-	style.set_content_margin_all(26)
+	var style := Steel.panel(Steel.INTERIOR, Steel.EDGE, 26)
 	card.add_theme_stylebox_override("panel", style)
 	card.custom_minimum_size = Vector2(360.0, 0.0)
 	center.add_child(card)
@@ -529,7 +566,8 @@ func _build_pause_overlay() -> void:
 
 func _build_victory_overlay() -> void:
 	victory_overlay = ColorRect.new()
-	victory_overlay.color = Color(0.035, 0.06, 0.09, 0.82)
+	victory_overlay.color = Color("18100bdf")
+	victory_overlay.theme = Steel.button_theme()
 	victory_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 
 	var center := CenterContainer.new()
@@ -537,12 +575,7 @@ func _build_victory_overlay() -> void:
 	victory_overlay.add_child(center)
 
 	var card := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.07, 0.11, 0.15, 0.96)
-	style.border_color = Color("5fe3ae")
-	style.set_border_width_all(3)
-	style.set_corner_radius_all(10)
-	style.set_content_margin_all(28)
+	var style := Steel.panel(Steel.INTERIOR, Steel.AMBER, 28)
 	card.add_theme_stylebox_override("panel", style)
 	card.custom_minimum_size = Vector2(520.0, 0.0)
 	center.add_child(card)
@@ -554,7 +587,7 @@ func _build_victory_overlay() -> void:
 	var title := Label.new()
 	title.text = "ESCAPED TOGETHER!"
 	title.add_theme_font_size_override("font_size", 32)
-	title.modulate = Color("6ef5b8")
+	title.modulate = Steel.AMBER
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
@@ -568,7 +601,7 @@ func _build_victory_overlay() -> void:
 	victory_stats_label = Label.new()
 	victory_stats_label.text = ""
 	victory_stats_label.add_theme_font_size_override("font_size", 17)
-	victory_stats_label.modulate = Color("a6bcc4")
+	victory_stats_label.modulate = Steel.DIM
 	victory_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(victory_stats_label)
 

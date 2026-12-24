@@ -1,11 +1,9 @@
 extends RefCounted
 
-# Procedural Prison Architect 1-inspired high-resolution 2D vector/ink assets.
-# Generates clean anti-aliased textures with bold dark outlines (#181c22),
-# weathered concrete/tile floors, brick-fronted walls, detailed room furniture,
-# overhead ceiling light glows, and multi-directional Prison Architect characters.
+# Weathered prison materials and illustrated props, baked once when the level loads.
 
-const INK := Color("181c22")
+const INK := Color("211914")
+const InmateArt := preload("res://scripts/world/inmate_art.gd")
 
 var floors := {}
 var walls := {}
@@ -166,47 +164,47 @@ static func _tex(img: Image) -> ImageTexture:
 # --- Floors (64x64 PA-style weathered textures) ---
 
 func _build_floors() -> void:
-	floors["cell"] = _make_concrete(Color("c6bfb4"), Color("aca496"), Color("d4cec4"), 11, true)
-	floors["gallery"] = _make_concrete(Color("c2bbb0"), Color("a49c8e"), Color("d0cac0"), 23, true)
-	floors["corridor"] = _make_concrete(Color("bab3a8"), Color("9d9587"), Color("c8c1b6"), 37, true)
-	floors["canteen"] = _make_checker(Color("d4cdc2"), Color("c5bdb0"), Color("b2aa9c"), 41)
-	floors["wood"] = _make_wood_floor(Color("b6936c"), Color("9f7c56"), Color("785a3c"))
-	floors["yard"] = _make_grass(Color("7b8c56"), Color("657544"), Color("8e9f66"), Color("9e906b"))
-	floors["path"] = _make_paving(Color("bfb8ac"), Color("a69f93"), Color("d1cbc0"))
-	floors["security"] = _make_checker(Color("b8c1c7"), Color("aab4ba"), Color("8e989e"), 53)
-	floors["maintenance"] = _make_concrete(Color("b5b1a5"), Color("948f82"), Color("c5c1b5"), 67, true)
-	floors["storage"] = _make_concrete(Color("bfb49d"), Color("9f947e"), Color("cdc3ae"), 79, true)
-	floors["perimeter"] = _make_paving(Color("aeb5b8"), Color("939b9e"), Color("c0c7ca"))
-	floors["sand"] = _make_grass(Color("d9c293"), Color("c5ac7c"), Color("e6d2a6"), Color("b89d6c"))
+	var concrete := {
+		"cell": Color("66594a"), "gallery": Color("746556"),
+		"corridor": Color("67594d"), "canteen": Color("7a6858"),
+		"path": Color("5e5a50"), "security": Color("59605b"),
+		"maintenance": Color("5e574c"), "storage": Color("6b5b4b"),
+		"perimeter": Color("55544d"),
+	}
+	var seed_val := 11
+	for material in concrete:
+		var variations: Array[ImageTexture] = []
+		for slab in 5:
+			variations.append(_make_concrete(concrete[material], seed_val + slab * 13))
+		floors[material] = variations[0]
+		floors[material + "_slabs"] = variations
+		seed_val += 71
+	floors["wood"] = _make_wood_floor(Color("795943"), Color("624936"), Color("392b24"))
+	floors["yard"] = _make_grass(Color("606048"), Color("494c37"), Color("737052"), Color("72614a"))
+	floors["sand"] = _make_grass(Color("968068"), Color("75634e"), Color("a79173"), Color("685a48"))
 	floors["dock"] = _make_dock_planks()
-	floors["water"] = _make_water()
 
 
-func _make_concrete(base: Color, grime: Color, hi: Color, seed_val: int, joints: bool) -> ImageTexture:
-	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
-	for y in 64:
-		for x in 64:
-			var n1 := _smooth_noise(float(x), float(y), 0.08, seed_val)
-			var n2 := _smooth_noise(float(x), float(y), 0.22, seed_val + 5)
-			var c := base.lerp(grime, clampf((n1 - 0.45) * 1.4, 0.0, 0.55))
-			c = c.lerp(hi, clampf((0.42 - n2) * 0.6, 0.0, 0.25))
-			if joints and (x == 0 or y == 0):
-				c = c.darkened(0.11)
+func _make_concrete(base: Color, seed_val: int) -> ImageTexture:
+	var img := Image.create_empty(72, 72, false, Image.FORMAT_RGBA8)
+	for y in 72:
+		for x in 72:
+			var clouds := _smooth_noise(x, y, 0.075, seed_val)
+			var grit := _smooth_noise(x, y, 0.28, seed_val + 5)
+			var speck := _hash(x, y, seed_val)
+			var c := base.lightened(maxf(0.0, clouds - 0.38) * 0.12)
+			c = c.darkened(maxf(0.0, 0.52 - clouds - grit * 0.26) * 0.48)
+			c = c.darkened((grit - 0.4) * 0.10 + (speck - 0.54) * 0.20)
+			if x == 0 or y == 0:
+				c = c.darkened(0.28)
+			elif x == 1 or y == 1:
+				c = c.lightened(0.045)
 			img.set_pixel(x, y, c)
-	return _tex(img)
-
-
-func _make_checker(a: Color, b: Color, grout: Color, seed_val: int) -> ImageTexture:
-	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
-	for y in 64:
-		for x in 64:
-			var tile_a := ((x / 32) + (y / 32)) % 2 == 0
-			var base := a if tile_a else b
-			var n := _smooth_noise(float(x), float(y), 0.12, seed_val)
-			var c := base.darkened((n - 0.5) * 0.08)
-			if x % 32 == 0 or y % 32 == 0:
-				c = grout
-			img.set_pixel(x, y, c)
+	if seed_val % 3 == 0:
+		var crack := PackedVector2Array([Vector2(17, 0), Vector2(23, 12), Vector2(22, 18), Vector2(33, 25), Vector2(35, 38)])
+		for i in range(1, crack.size()):
+			_draw_seg(img, crack[i - 1] + Vector2(1, 0), crack[i] + Vector2(1, 0), 0.9, Color("a5906840"))
+			_draw_seg(img, crack[i - 1], crack[i], 1.1, Color("21181285"))
 	return _tex(img)
 
 
@@ -241,20 +239,6 @@ func _make_grass(base: Color, dark: Color, light: Color, dirt: Color) -> ImageTe
 	return _tex(img)
 
 
-func _make_paving(base: Color, seam: Color, hi: Color) -> ImageTexture:
-	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
-	for y in 64:
-		for x in 64:
-			var n := _smooth_noise(float(x), float(y), 0.15, 131)
-			var c := base.darkened((n - 0.5) * 0.09)
-			if x == 0 or y == 0 or x == 32 or y == 32:
-				c = seam
-			elif x == 1 or y == 1 or x == 33 or y == 33:
-				c = hi
-			img.set_pixel(x, y, c)
-	return _tex(img)
-
-
 func _make_dock_planks() -> ImageTexture:
 	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
 	for y in 64:
@@ -269,61 +253,39 @@ func _make_dock_planks() -> ImageTexture:
 	return _tex(img)
 
 
-func _make_water() -> ImageTexture:
-	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
-	for y in 64:
-		for x in 64:
-			var w := sin(float(x) * 0.18 + float(y) * 0.08) * 0.5 + 0.5
-			var n := _smooth_noise(float(x) * 0.5, float(y) * 1.5, 0.14, 173)
-			var c := Color("34687d").lerp(Color("458299"), w * 0.45 + n * 0.25)
-			if (y == 14 and x >= 10 and x <= 28) or (y == 44 and x >= 34 and x <= 56):
-				c = Color("7bb5c9")
+func _build_walls() -> void:
+	for part in ["cap", "face", "foot"]:
+		var tiles: Array[ImageTexture] = []
+		for variant in 4:
+			tiles.append(_make_wall_tile(part, 211 + variant * 47))
+		walls[part] = tiles
+
+
+func _make_wall_tile(part: String, seed_val: int) -> ImageTexture:
+	var img := Image.create_empty(72, 72, false, Image.FORMAT_RGBA8)
+	var base := Color("867566") if part == "cap" else Color("52453a")
+	if part == "foot":
+		base = Color("37322d")
+	for y in 72:
+		for x in 72:
+			var stain := _smooth_noise(x, y, 0.10, seed_val)
+			var chip := _hash(x, y, seed_val + 3)
+			var c := base.darkened(stain * 0.20 + chip * 0.14 - 0.11)
+			if part == "face" and y >= 42 and y <= 55:
+				c = c.lerp(Color("966425"), 0.84 if chip > 0.14 else 0.12)
+			if x < 2:
+				c = c.darkened(0.30)
+			if part == "cap" and (y == 0 or y == 70):
+				c = c.lightened(0.13 if chip > 0.30 else 0.04)
+			if y == 71:
+				c = c.darkened(0.50)
 			img.set_pixel(x, y, c)
 	return _tex(img)
 
 
-# --- Prison Architect 1 Walls (Concrete Top + Brick Front Facade) ---
-
-func _build_walls() -> void:
-	walls["top"] = _make_wall_tile(false)
-	walls["front"] = _make_wall_tile(true)
-
-
-func _make_wall_tile(show_brick_front: bool) -> ImageTexture:
-	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
-	var cap_col := Color("dcd8d0")
-	var cap_shade := Color("ccc7be")
-	var split_y := 42 if show_brick_front else 64
-
-	# Top concrete cap
-	for y in split_y:
-		for x in 64:
-			var n := _smooth_noise(float(x), float(y), 0.14, 211)
-			img.set_pixel(x, y, cap_col.lerp(cap_shade, n * 0.45))
-
-	if show_brick_front:
-		# Crisp dark horizontal line separating top cap from terracotta brick face
-		_fill_rect(img, 0, split_y - 2, 64, 3, INK)
-		# Classic Prison Architect terracotta brick facade (3 courses)
-		var mortar := Color("d6cab8")
-		var bricks := [Color("b56441"), Color("a35435"), Color("c2734c"), Color("944a2e")]
-		_fill_rect(img, 0, split_y + 1, 64, 64 - split_y - 1, mortar)
-		var row_h := 7
-		for r in 3:
-			var ry := split_y + 1 + r * row_h
-			var offset := 0 if r % 2 == 0 else 8
-			for bx in range(-8, 64, 16):
-				var bc: Color = bricks[(r * 3 + ((bx + 16) / 16)) % bricks.size()]
-				_fill_rect(img, float(bx + offset + 1), float(ry), 14.0, float(row_h - 1), bc)
-		# Crisp dark bottom ink edge
-		_fill_rect(img, 0, 61, 64, 3, INK)
-	return _tex(img)
-
-
-# --- Detailed Prison Architect 1 Props ---
-
 func _build_props() -> void:
 	props["bed"] = _make_bed()
+	props["cage_lamp"] = _make_cage_lamp()
 	props["toilet_sink"] = _make_toilet_sink()
 	props["rug_red"] = _make_rug_red()
 	props["desk_chair"] = _make_desk_chair()
@@ -341,6 +303,8 @@ func _build_props() -> void:
 	props["plant"] = _make_plant()
 	props["power_gen"] = _make_power_gen()
 	props["laundry_cart"] = _make_laundry_cart()
+	props["tray_rack"] = _make_tray_rack()
+	props["air_compressor"] = _make_air_compressor()
 	props["office_desk"] = _make_office_desk()
 	props["watchtower"] = _make_watchtower()
 	props["pine_tree"] = _make_pine_tree()
@@ -350,8 +314,8 @@ func _build_props() -> void:
 	props["gym_bench"] = _make_gym_bench()
 	props["gym_rack"] = _make_gym_rack()
 	props["cctv_cam"] = _make_cctv_cam()
-	props["panel_idle"] = _make_panel(Color("4c788a"))
-	props["panel_active"] = _make_panel(Color("f2cc5a"))
+	props["panel_idle"] = _make_panel(Color("6e755c"))
+	props["panel_active"] = _make_panel(Color("e6ac58"))
 	props["panel_error"] = _make_panel(Color("e8564a"))
 	props["panel_accepted"] = _make_panel(Color("4fd992"))
 	props["tunnel_mark"] = _make_tunnel_sprite(0)
@@ -362,52 +326,59 @@ func _build_props() -> void:
 
 
 func _make_bed() -> ImageTexture:
-	var img := Image.create_empty(128, 56, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	# Soft drop shadow
-	_fill_rrect(img, 6, 8, 118, 44, 5, Color(0, 0, 0, 0.22))
-	# Wooden bed frame
-	_fill_rrect(img, 4, 4, 120, 46, 5, Color("8c6543"), INK, 3.0)
-	# White sheet mattress
-	_fill_rrect(img, 10, 9, 108, 36, 3, Color("ebe7dc"), INK, 2.0)
-	# Iconic Prison Architect sky-blue blanket
-	_fill_rrect(img, 42, 9, 76, 36, 3, Color("5da8cc"), INK, 2.0)
-	# Folded sheet cuff & blanket shadow fold
-	_fill_rect(img, 42, 10, 8, 34, Color("8ac6e0"))
-	_draw_seg(img, Vector2(49, 10), Vector2(49, 44), 1.8, Color("3c7c9c"))
-	# Plump white pillow
-	_fill_rrect(img, 14, 12, 24, 30, 6, Color("f7f4ec"), INK, 2.0)
-	_draw_seg(img, Vector2(20, 18), Vector2(30, 36), 1.5, Color("d4cfc3"))
+	var img := Image.create_empty(144, 88, false, Image.FORMAT_RGBA8)
+	_fill_rrect(img, 9, 41, 126, 43, 6, Color("17120fc0"))
+	_fill_rrect(img, 16, 44, 112, 33, 4, Color("54483b"), INK, 3.0)
+	_fill_rrect(img, 20, 45, 104, 22, 3, Color("88785f"), INK, 2.0)
+	_fill_rect(img, 50, 46, 73, 16, Color("615845"))
+	for post in [10.0, 128.0]:
+		_fill_rrect(img, post, 8, 8, 74, 3, Color("6e6556"), INK, 3.0)
+	_fill_rrect(img, 9, 11, 126, 36, 4, Color("695b4a"), INK, 3.0)
+	_fill_rrect(img, 15, 13, 114, 28, 4, Color("b0a18a"), INK, 2.0)
+	_fill_rrect(img, 49, 14, 79, 24, 2, Color("84745a"), Color("5d5140"), 1.8)
+	_fill_rrect(img, 19, 17, 25, 16, 4, Color("cec0a3"), Color("786a56"), 1.2)
+	_draw_seg(img, Vector2(53, 17), Vector2(53, 36), 2.0, Color("b2a183"))
+	_draw_seg(img, Vector2(68, 34), Vector2(111, 32), 1.8, Color("655842"))
+	for y in [12.0, 74.0]:
+		_fill_circle(img, 14, y, 1.6, Color("bca381"))
+		_fill_circle(img, 132, y, 1.6, Color("bca381"))
+	return _tex(img)
+
+
+func _make_cage_lamp() -> ImageTexture:
+	var img := Image.create_empty(68, 56, false, Image.FORMAT_RGBA8)
+	_fill_rrect(img, 27, 0, 14, 21, 2, Color("6b4732"), INK, 3.0)
+	_fill_ellipse(img, 34, 37, 28, 15, Color("29170ee0"))
+	_fill_rrect(img, 8, 15, 52, 33, 12, Color("a75923"), INK, 3.0)
+	_fill_rrect(img, 11, 21, 46, 23, 9, Color("e49d48"), Color("523019"), 2.0)
+	_fill_ellipse(img, 34, 32, 13, 10, Color("ffda81"))
+	_draw_seg(img, Vector2(11, 30), Vector2(57, 30), 3.0, Color("4a2d1f"))
+	for x in [20.0, 34.0, 48.0]:
+		_draw_seg(img, Vector2(x, 21), Vector2(x, 43), 2.3, Color("493022"))
+	_fill_rrect(img, 13, 13, 42, 9, 3, Color("76533a"), INK, 2.0)
 	return _tex(img)
 
 
 func _make_toilet_sink() -> ImageTexture:
-	var img := Image.create_empty(56, 56, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	# Porcelain cistern against north wall
-	_fill_rrect(img, 10, 4, 36, 15, 3, Color("e6e4de"), INK, 2.4)
-	# Porcelain toilet bowl
-	_fill_ellipse(img, 28, 33, 14, 17, Color("f2f0ea"), INK, 2.4)
-	_fill_ellipse(img, 28, 34, 8, 10, Color("9cb8c9"), INK, 1.6)
-	# Flush knob
-	_fill_circle(img, 28, 11, 2.5, Color("8f9ca3"), INK, 1.2)
+	var img := Image.create_empty(62, 70, false, Image.FORMAT_RGBA8)
+	_fill_rrect(img, 10, 12, 46, 55, 9, Color("1c1613a0"))
+	_fill_rrect(img, 9, 5, 42, 25, 4, Color("867f70"), INK, 2.5)
+	_fill_rrect(img, 12, 7, 36, 14, 3, Color("b4a994"), Color("645d52"), 1.8)
+	_fill_ellipse(img, 30, 14, 11, 3, Color("777468"))
+	_draw_seg(img, Vector2(29, 6), Vector2(29, 13), 3.0, Color("d0c3ac"))
+	_fill_rrect(img, 20, 30, 22, 33, 6, Color("776e60"), INK, 2.0)
+	_fill_ellipse(img, 31, 41, 16, 15, Color("b1a895"), INK, 2.5)
+	_fill_ellipse(img, 31, 41, 10, 9, Color("555b56"), Color("756d5e"), 1.6)
+	_fill_ellipse(img, 31, 44, 5, 3, Color("707970"))
 	return _tex(img)
 
 
 func _make_rug_red() -> ImageTexture:
 	var img := Image.create_empty(96, 68, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	# Tassel fringe on left & right
-	for y in range(6, 62, 6):
-		_fill_rect(img, 2, float(y), 6, 3, Color("e8d297"))
-		_fill_rect(img, 88, float(y), 6, 3, Color("e8d297"))
-	# Crimson Persian rug body
-	_fill_rrect(img, 7, 4, 82, 60, 2, Color("b83428"), INK, 2.2)
-	# Gold ornate border & central diamond medallion
-	_fill_rrect(img, 13, 10, 70, 48, 2, Color("d44032"), Color("e6b84c"), 3.0)
-	_fill_rrect(img, 21, 18, 54, 32, 2, Color("9e2920"), Color("e6b84c"), 2.0)
-	_fill_circle(img, 48, 34, 9.5, Color("e6b84c"), Color("821f17"), 2.0)
-	_fill_circle(img, 48, 34, 4.5, Color("b83428"))
+	_fill_rrect(img, 5, 4, 86, 60, 2, Color("483631"), INK, 2.0)
+	_fill_rrect(img, 9, 8, 78, 52, 1, Color("604338"), Color("8c6b4c"), 2.0)
+	for y in range(12, 58, 4):
+		_fill_rect(img, 12, y, 72, 1, Color("af80532e"))
 	return _tex(img)
 
 
@@ -418,20 +389,20 @@ func _make_desk_chair() -> ImageTexture:
 	_fill_rrect(img, 4, 4, 60, 26, 3, Color("a67c52"), INK, 2.4)
 	# Paper & pen on desk
 	_fill_rrect(img, 12, 9, 16, 14, 1, Color("f5f0e1"), INK, 1.4)
-	_fill_rrect(img, 36, 9, 18, 12, 2, Color("48637a"), INK, 1.5)
+	_fill_rrect(img, 36, 9, 18, 12, 2, Color("626353"), INK, 1.5)
 	# Tucked-in blue prison chair
-	_fill_rrect(img, 20, 32, 26, 19, 5, Color("3b6a94"), INK, 2.4)
-	_fill_rrect(img, 22, 44, 22, 7, 3, Color("294e70"), INK, 1.8)
+	_fill_rrect(img, 20, 32, 26, 19, 5, Color("5f5e54"), INK, 2.4)
+	_fill_rrect(img, 22, 44, 22, 7, 3, Color("3b3e39"), INK, 1.8)
 	return _tex(img)
 
 
 func _make_drain_grate() -> ImageTexture:
 	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
-	_fill_rrect(img, 4, 4, 40, 40, 3, Color("5a6369"), INK, 2.2)
+	_fill_rrect(img, 4, 4, 40, 40, 3, Color("665c4d"), INK, 2.2)
 	for x in range(10, 40, 6):
 		_fill_rect(img, float(x), 9, 3, 30, Color("262d32"))
-	_fill_rect(img, 8, 22, 32, 4, Color("6c767d"))
+	_fill_rect(img, 8, 22, 32, 4, Color("8a7961"))
 	return _tex(img)
 
 
@@ -440,7 +411,12 @@ func _make_pool_table() -> ImageTexture:
 	img.fill(Color.TRANSPARENT)
 	_fill_rrect(img, 6, 8, 76, 122, 6, Color(0, 0, 0, 0.24))
 	_fill_rrect(img, 4, 4, 76, 122, 6, Color("6e492c"), INK, 3.0)
-	_fill_rrect(img, 13, 13, 58, 104, 3, Color("28874b"), INK, 2.0)
+	_fill_rrect(img, 13, 13, 58, 104, 3, Color("1d6651"), INK, 2.0)
+	_fill_rrect(img, 17, 17, 50, 96, 3, Color("23765f"), Color("104838"), 2.0)
+	_draw_seg(img, Vector2(18, 90), Vector2(66, 90), 0.9, Color("c4d5b68f"))
+	for x in [8, 76]:
+		for y in range(25, 115, 13):
+			_fill_circle(img, x, y, 1.4, Color("d5bd85"))
 	# 6 corner & side pockets
 	for p in [Vector2(15, 15), Vector2(69, 15), Vector2(14, 65), Vector2(70, 65), Vector2(15, 115), Vector2(69, 115)]:
 		_fill_circle(img, p.x, p.y, 4.5, INK)
@@ -462,7 +438,7 @@ func _make_ping_pong() -> ImageTexture:
 	_fill_rrect(img, 9, 9, 66, 112, 1, Color.TRANSPARENT, Color("eef4f5"), 2.0)
 	_fill_rect(img, 41, 9, 2, 112, Color("eef4f5"))
 	# Center mesh net
-	_fill_rect(img, 2, 62, 80, 6, Color("dce5e8"))
+	_fill_rect(img, 2, 62, 80, 6, Color("c2ac88"))
 	_fill_rrect(img, 2, 62, 80, 6, 1, Color.TRANSPARENT, INK, 1.8)
 	return _tex(img)
 
@@ -483,32 +459,49 @@ func _make_foosball() -> ImageTexture:
 
 
 func _make_canteen_counter() -> ImageTexture:
-	var img := Image.create_empty(256, 56, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	_fill_rrect(img, 4, 6, 248, 46, 4, Color(0, 0, 0, 0.22))
-	_fill_rrect(img, 4, 4, 248, 44, 4, Color("b4c0c4"), INK, 3.0)
-	_fill_rect(img, 8, 38, 240, 6, Color("8f9ca1"))
-	var foods := [Color("6da649"), Color("c95a3c"), Color("e3c252"), Color("9e6b43"), Color("d98c45")]
+	var img := Image.create_empty(256, 80, false, Image.FORMAT_RGBA8)
+	_fill_rrect(img, 9, 24, 245, 55, 6, Color("14100db5"))
+	_fill_rrect(img, 5, 37, 245, 36, 3, Color("595749"), INK, 3.0)
+	for x in [9.0, 70.0, 131.0, 192.0]:
+		_fill_rrect(img, x, 47, 54, 22, 1, Color("67614e"), Color("30261c"), 1.4)
+		_fill_circle(img, x + 47, 54, 1.8, Color("b18a5e"))
+	_fill_rrect(img, 3, 5, 250, 45, 4, Color("8f8776"), INK, 3.0)
+	_fill_rect(img, 8, 41, 240, 4, Color("b3a087"))
+	var foods := [Color("c49b58"), Color("9b6039"), Color("af8747"), Color("746f4c"), Color("905535")]
 	for i in 5:
-		var tx := 14.0 + float(i) * 47.0
-		_fill_rrect(img, tx, 9, 40, 26, 3, Color("7d8b91"), INK, 2.0)
-		_fill_rrect(img, tx + 4, 13, 32, 18, 2, foods[i], INK, 1.4)
+		var x := 13.0 + i * 47.0
+		_fill_rrect(img, x, 11, 42, 27, 3, Color("6f6759"), INK, 2.0)
+		_fill_rrect(img, x + 4, 15, 34, 18, 2, foods[i], Color("493926"), 1.4)
+		for j in 17:
+			var morsel := Vector2(x + 7 + _hash(i, j, 23) * 28, 17 + _hash(j, i, 19) * 13)
+			var food: Color = foods[i]
+			_fill_circle(img, morsel.x, morsel.y, 1.0 + _hash(j, i, 42), food.lightened(0.17))
 	return _tex(img)
 
 
 func _make_canteen_table() -> ImageTexture:
-	var img := Image.create_empty(192, 64, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	# Top & bottom benches (classic Prison Architect canteen bench)
-	_fill_rrect(img, 10, 2, 172, 11, 2, Color("a68868"), INK, 2.0)
-	_fill_rrect(img, 10, 51, 172, 11, 2, Color("a68868"), INK, 2.0)
-	# Tabletop
-	_fill_rrect(img, 4, 16, 184, 32, 3, Color("c4a47e"), INK, 2.8)
-	# Silver food trays
+	var img := Image.create_empty(192, 88, false, Image.FORMAT_RGBA8)
+	_fill_rrect(img, 14, 14, 175, 72, 4, Color("13100cab"))
+	for leg in [24.0, 155.0]:
+		_fill_rrect(img, leg, 32, 12, 52, 2, Color("524237"), INK, 2.0)
+	for y in [6.0, 68.0]:
+		_fill_rrect(img, 10, y, 172, 12, 2, Color("83634b"), INK, 2.0)
+		_draw_seg(img, Vector2(17, y + 3), Vector2(175, y + 3), 1.0, Color("ab8762"))
+		for screw in [17.0, 175.0]:
+			_fill_circle(img, screw, y + 6, 1.6, Color("c6ae8d"), INK, 0.9)
+	_fill_rrect(img, 4, 23, 184, 39, 3, Color("443b31"), INK, 2.8)
+	_fill_rrect(img, 4, 21, 184, 33, 3, Color("71695a"), INK, 2.2)
+	_draw_seg(img, Vector2(8, 23), Vector2(184, 23), 1.3, Color("ab9479"))
+	for i in 80:
+		var x := 9 + _hash(i, 2, 31) * 171
+		var y := 25 + _hash(i, 5, 32) * 24
+		_fill_rect(img, x, y, 1 + _hash(i, 7, 33) * 4, 1, Color("ad805560"))
 	for tx in [22.0, 74.0, 128.0]:
-		_fill_rrect(img, tx, 22, 30, 18, 2, Color("d4dee0"), INK, 1.6)
-		_fill_rect(img, tx + 4, 25, 9, 11, Color("e0c058"))
-		_fill_rect(img, tx + 16, 25, 9, 11, Color("6ca34b"))
+		_fill_rrect(img, tx, 28, 24, 15, 2, Color("b7ae9a"), INK, 1.2)
+		_fill_rect(img, tx + 3, 30, 7, 10, Color("b5934e"))
+		_fill_rect(img, tx + 12, 30, 8, 10, Color("778253"))
+		_fill_ellipse(img, tx + 31, 35, 3.4, 4.3, Color("a89a81"), INK, 1.2)
+		_fill_ellipse(img, tx + 31, 33.2, 2.1, 1.3, Color("504435"))
 	return _tex(img)
 
 
@@ -526,13 +519,13 @@ func _make_bookshelf() -> ImageTexture:
 func _make_locker() -> ImageTexture:
 	var img := Image.create_empty(112, 48, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
-	_fill_rrect(img, 4, 4, 104, 40, 3, Color("6f838c"), INK, 2.8)
+	_fill_rrect(img, 4, 4, 104, 40, 3, Color("555950"), INK, 2.8)
 	for i in 3:
 		var lx := 8.0 + float(i) * 33.0
-		_fill_rrect(img, lx, 8, 30, 32, 2, Color("8499a3"), INK, 1.8)
+		_fill_rrect(img, lx, 8, 30, 32, 2, Color("696d60"), INK, 1.8)
 		_fill_rect(img, lx + 6, 13, 18, 3, Color("3c494f"))
 		_fill_rect(img, lx + 6, 19, 18, 3, Color("3c494f"))
-		_fill_rect(img, lx + 22, 33, 4, 5, Color("dce5e8"))
+		_fill_rect(img, lx + 22, 33, 4, 5, Color("c2ac88"))
 	return _tex(img)
 
 
@@ -552,9 +545,9 @@ func _make_crate() -> ImageTexture:
 func _make_water_cooler() -> ImageTexture:
 	var img := Image.create_empty(44, 44, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
-	_fill_rrect(img, 6, 6, 32, 32, 4, Color("e6ecee"), INK, 2.4)
-	_fill_circle(img, 22, 22, 11, Color("6ec7eb"), INK, 2.0)
-	_fill_circle(img, 19, 19, 4, Color("b8ebff"))
+	_fill_rrect(img, 6, 6, 32, 32, 4, Color("c1bba8"), INK, 2.4)
+	_fill_circle(img, 22, 22, 11, Color("788f91"), INK, 2.0)
+	_fill_circle(img, 19, 19, 4, Color("bbcbc7"))
 	return _tex(img)
 
 
@@ -600,11 +593,39 @@ func _make_power_gen() -> ImageTexture:
 
 
 func _make_laundry_cart() -> ImageTexture:
-	var img := Image.create_empty(56, 44, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	_fill_rrect(img, 5, 5, 46, 34, 4, Color("a6ad4e"), INK, 2.6)
-	_fill_rrect(img, 10, 10, 32, 24, 2, Color("d4d689"), INK, 1.8)
-	_fill_rect(img, 45, 9, 5, 26, Color("485259"))
+	var img := Image.create_empty(64, 60, false, Image.FORMAT_RGBA8)
+	for x in [14.0, 49.0]:
+		_fill_circle(img, x, 49, 5, Color("4a4239"), INK, 2.0)
+	_fill_rrect(img, 7, 9, 50, 37, 4, Color("535649"), INK, 3.0)
+	_fill_rrect(img, 10, 11, 44, 27, 4, Color("7a735f"), INK, 2.0)
+	_fill_rrect(img, 15, 14, 33, 20, 3, Color("bbab8d"), Color("776754"), 1.8)
+	for y in [20, 26]:
+		_draw_seg(img, Vector2(18, y), Vector2(45, y), 1.4, Color("887b64"))
+	_fill_rect(img, 11, 38, 42, 3, Color("8c7c63"))
+	return _tex(img)
+
+
+func _make_tray_rack() -> ImageTexture:
+	var img := Image.create_empty(64, 60, false, Image.FORMAT_RGBA8)
+	_fill_rrect(img, 6, 8, 52, 48, 3, Color("524b41"), INK, 3.0)
+	for y in [13.0, 25.0, 37.0]:
+		_fill_rrect(img, 13, y, 37, 8, 2, Color("b0a18a"), INK, 1.6)
+		_fill_rect(img, 16, y + 2, 31, 2, Color("dbcaac"))
+	_fill_rect(img, 8, 12, 4, 38, Color("81745f"))
+	_fill_rect(img, 53, 12, 3, 38, Color("81745f"))
+	return _tex(img)
+
+
+func _make_air_compressor() -> ImageTexture:
+	var img := Image.create_empty(64, 60, false, Image.FORMAT_RGBA8)
+	_fill_rrect(img, 9, 40, 46, 13, 3, Color("3c352e"), INK, 2.0)
+	_fill_rrect(img, 5, 23, 54, 25, 11, Color("926342"), INK, 3.0)
+	_draw_seg(img, Vector2(15, 28), Vector2(50, 28), 2.6, Color("bc906a"))
+	_fill_rrect(img, 12, 10, 27, 18, 3, Color("615950"), INK, 2.0)
+	for i in [17.0, 23.0, 29.0]:
+		_fill_rect(img, i, 13, 3, 9, Color("302922"))
+	_fill_circle(img, 47, 21, 7, Color("c0ae8a"), INK, 2.0)
+	_draw_seg(img, Vector2(46, 22), Vector2(49, 18), 1.5, Color("945041"))
 	return _tex(img)
 
 
@@ -708,7 +729,7 @@ func _make_cctv_cam() -> ImageTexture:
 	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
 	_fill_circle(img, 14, 24, 7.5, Color("3c4952"), INK, 2.2)
-	_fill_rrect(img, 14, 15, 24, 18, 4, Color("e6ecee"), INK, 2.4)
+	_fill_rrect(img, 14, 15, 24, 18, 4, Color("c1bba8"), INK, 2.4)
 	_fill_rrect(img, 36, 17, 7, 14, 2, Color("20282e"), INK, 2.0)
 	_fill_circle(img, 24, 24, 3.2, Color("ff4742"))
 	return _tex(img)
@@ -720,7 +741,7 @@ func _make_panel(screen: Color) -> ImageTexture:
 	_fill_rrect(img, 6, 6, 36, 36, 4, Color("3d4952"), INK, 2.6)
 	_fill_rrect(img, 11, 10, 26, 16, 2, screen, INK, 1.8)
 	for kx in [14, 22, 30]:
-		_fill_rect(img, float(kx), 31, 4, 5, Color("dce5e8"))
+		_fill_rect(img, float(kx), 31, 4, 5, Color("c2ac88"))
 	return _tex(img)
 
 
@@ -764,22 +785,12 @@ func _make_tunnel_exit_closed() -> ImageTexture:
 	return _tex(img)
 
 
-# --- Prison Architect 1 Characters (Crisp 96x96 Vector/Ink Sprites) ---
 
 func _build_characters() -> void:
 	char_shadow = _make_char_shadow()
 	guard_torch = _make_guard_torch()
-	characters["Navigator"] = _make_character_set(Color("2fa891"), Color("217a69"), Color("e3b891"), Color("33261f"), false)
-	characters["Smuggler"] = _make_character_set(Color("e67d32"), Color("b85a1c"), Color("d9ad84"), Color("24201d"), false)
-	characters["Guard"] = _make_character_set(Color("244154"), Color("182d3b"), Color("e6bd95"), Color("162636"), true)
-	characters["Prisoner"] = _make_character_set(Color("d68849"), Color("a6632d"), Color("d9b08c"), Color("4a382c"), false)
-	characters["Athlete"] = _make_character_set(Color("5d788c"), Color("3f5566"), Color("d6a47c"), Color("292320"), false)
-	characters["Hustler"] = _make_character_set(Color("8f7b44"), Color("66562b"), Color("e3b994"), Color("2b1f1a"), false)
-	characters["Brawler"] = _make_character_set(Color("b34836"), Color("7d2d20"), Color("d19f78"), Color("1c1918"), false)
-	characters["Bookworm"] = _make_character_set(Color("9c8565"), Color("735f45"), Color("e6be9a"), Color("4a3b2c"), false)
-	characters["Cook"] = _make_character_set(Color("edeae0"), Color("c4bfb0"), Color("e3b891"), Color("f5f3ec"), false)
-	characters["hand_light"] = _make_hand(Color("e3b891"))
-	characters["hand_med"] = _make_hand(Color("d9ad84"))
+	for kind in InmateArt.PROFILES:
+		characters[kind] = InmateArt.make_set(kind)
 	characters["timber_carry"] = _make_timber_carry()
 
 
@@ -802,13 +813,6 @@ func _make_guard_torch() -> ImageTexture:
 	return _tex(img)
 
 
-func _make_hand(skin: Color) -> ImageTexture:
-	var img := Image.create_empty(24, 24, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	_fill_circle(img, 12, 12, 7.5, skin, INK, 2.6)
-	return _tex(img)
-
-
 func _make_timber_carry() -> ImageTexture:
 	var img := Image.create_empty(84, 24, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
@@ -817,92 +821,96 @@ func _make_timber_carry() -> ImageTexture:
 	return _tex(img)
 
 
-func _make_character_set(shirt: Color, shade: Color, skin: Color, hair: Color, is_guard: bool) -> Dictionary:
-	return {
-		"front": _make_pa_char(shirt, shade, skin, hair, is_guard, "front"),
-		"back": _make_pa_char(shirt, shade, skin, hair, is_guard, "back"),
-		"side": _make_pa_char(shirt, shade, skin, hair, is_guard, "side"),
-	}
-
-
-func _make_pa_char(shirt: Color, shade: Color, skin: Color, hair: Color, is_guard: bool, facing: String) -> ImageTexture:
-	var img := Image.create_empty(96, 96, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-
-	# Rounded pill torso/jumpsuit body (Prison Architect 1 classic silhouette)
-	if facing == "side":
-		_fill_rrect(img, 32, 42, 32, 40, 14, shirt, INK, 3.2)
-		_fill_rrect(img, 34, 68, 28, 12, 5, shade)
-		if is_guard:
-			_fill_rect(img, 34, 65, 28, 6, Color("141a21"))
-	else:
-		_fill_rrect(img, 24, 42, 48, 40, 16, shirt, INK, 3.2)
-		# Subtle lower tunic/belt shading
-		_fill_rrect(img, 27, 68, 42, 12, 6, shade)
-		if is_guard:
-			_fill_rect(img, 26, 65, 44, 6, Color("141a21"))
-			if facing == "front":
-				_fill_rect(img, 45, 65, 6, 6, Color("e8c454"))
-				_fill_circle(img, 58, 54, 4.5, Color("f0c850"), INK, 1.5)
-				# White undershirt V-collar
-				_fill_ellipse(img, 48, 45, 7, 4, Color("e6ecee"))
-		elif facing == "front":
-			# Prison jumpsuit collar V & pocket line
-			_fill_ellipse(img, 48, 45, 8, 4, shade)
-			_fill_rrect(img, 54, 52, 10, 8, 2, shade, INK, 1.4)
-
-	# Crisp round Prison Architect head (y center ~ 28)
-	_fill_circle(img, 48, 29, 17.5, skin, INK, 3.2)
-
-	if is_guard:
-		# Iconic Prison Architect Police Cap (flat wide crown + shiny dark visor + gold badge)
-		_fill_ellipse(img, 48, 18, 21, 9, Color("1e3547"), INK, 3.0)
-		_fill_rrect(img, 30, 18, 36, 8, 3, Color("162736"), INK, 2.4)
-		if facing == "front":
-			_fill_ellipse(img, 48, 26, 17, 4.5, Color("111820"), INK, 2.0)
-			_fill_circle(img, 48, 17, 3.8, Color("f2cb52"), INK, 1.2)
-			# Eyes under visor
-			_fill_circle(img, 41, 33, 2.5, INK)
-			_fill_circle(img, 55, 33, 2.5, INK)
-		elif facing == "side":
-			_fill_ellipse(img, 58, 25, 13, 4.0, Color("111820"), INK, 2.0)
-			_fill_circle(img, 56, 17, 3.2, Color("f2cb52"), INK, 1.2)
-			_fill_circle(img, 56, 33, 2.5, INK)
-	else:
-		# Hair / beanie cap
-		if facing == "back":
-			_fill_circle(img, 48, 26, 16.5, hair, INK, 2.6)
-		elif facing == "side":
-			_fill_ellipse(img, 44, 18, 16, 9, hair, INK, 2.6)
-			_fill_circle(img, 57, 31, 2.6, INK)
-		else:
-			_fill_ellipse(img, 48, 17, 16.5, 8.5, hair, INK, 2.6)
-			# Expressive Prison Architect eyes
-			_fill_circle(img, 41, 31, 2.6, INK)
-			_fill_circle(img, 55, 31, 2.6, INK)
-
-	return _tex(img)
-
-
-# --- Crisp Outlined Item Icons (48x48) ---
-
 func _build_items() -> void:
 	items["concealable"] = _make_spoon_icon()
 	items["discreet"] = _make_key_icon()
 	items["bulky"] = _make_plank_icon()
 	items["metal_spoon"] = items["concealable"]
+	items["garden_trowel"] = _make_trowel_icon()
+	items["duct_tape"] = _make_tape_icon()
 	items["copper_wire"] = _make_wire_icon()
 	items["service_key"] = items["discreet"]
 	items["boat_timber"] = items["bulky"]
 	items["note"] = _make_note_icon()
+	items["flimsy_shovel"] = _make_long_tool("shovel")
+	items["flimsy_pickaxe"] = _make_long_tool("pickaxe")
+	items["crowbar"] = _make_long_tool("crowbar")
+	items["inmate_uniform"] = _make_uniform_icon(Color("b47643"))
+	items["guard_outfit"] = _make_uniform_icon(Color("64645a"))
+	items["timber_brace"] = _make_supply_icon("brace")
+	items["metal_sheet"] = _make_supply_icon("sheet")
+	items["soil_bag"] = _make_supply_icon("bag")
+	items["blue_ink"] = _make_supply_icon("ink")
 	items["distractor"] = _make_laundry_cart()
+
+
+func _make_long_tool(kind: String) -> ImageTexture:
+	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
+	var shaft_a := Vector2(11, 37)
+	var shaft_b := Vector2(33, 14)
+	var bar := Color("a56a4c") if kind == "crowbar" else Color("b18b5f")
+	_draw_seg(img, shaft_a, shaft_b, 7.0, INK)
+	_draw_seg(img, shaft_a, shaft_b, 4.3, bar)
+	match kind:
+		"shovel":
+			_fill_ellipse(img, 33, 13, 9.5, 6.6, Color("9b9e91"), INK, 2.0)
+			_draw_seg(img, Vector2(29, 15), Vector2(37, 10), 1.4, Color("c2baaa"))
+			_fill_ellipse(img, 10, 39, 5, 3.5, Color("7a6046"), INK, 2.0)
+		"pickaxe":
+			for tip in [Vector2(22, 8), Vector2(41, 24)]:
+				_draw_seg(img, shaft_b, tip, 6.5, INK)
+				_draw_seg(img, shaft_b, tip, 3.8, Color("9a998c"))
+			_fill_circle(img, 32, 14, 3.5, Color("6c6d63"), INK, 1.0)
+		"crowbar":
+			_draw_seg(img, shaft_b, Vector2(38, 12), 7.0, INK)
+			_draw_seg(img, Vector2(38, 12), Vector2(41, 17), 6.5, INK)
+			_draw_seg(img, shaft_b, Vector2(38, 12), 4.3, bar)
+			_draw_seg(img, Vector2(38, 12), Vector2(41, 17), 4.0, bar)
+	return _tex(img)
+
+
+func _make_uniform_icon(cloth: Color) -> ImageTexture:
+	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
+	_fill_rrect(img, 6, 12, 36, 16, 5, cloth.darkened(0.25), INK, 2.0)
+	_fill_rrect(img, 12, 9, 24, 31, 4, cloth, INK, 2.0)
+	_draw_seg(img, Vector2(23, 16), Vector2(23, 37), 1.5, INK)
+	_draw_seg(img, Vector2(16, 12), Vector2(23, 19), 2.4, cloth.lightened(0.24))
+	_draw_seg(img, Vector2(31, 12), Vector2(24, 19), 2.4, cloth.lightened(0.24))
+	_fill_rect(img, 26, 22, 6, 4, cloth.darkened(0.21))
+	return _tex(img)
+
+
+func _make_supply_icon(kind: String) -> ImageTexture:
+	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
+	match kind:
+		"brace":
+			_fill_rrect(img, 8, 24, 32, 12, 2, Color("8c6441"), INK, 2.0)
+			_fill_rrect(img, 8, 15, 32, 12, 2, Color("b78c5e"), INK, 2.0)
+			for x in [14.0, 34.0]:
+				_fill_rect(img, x, 14, 4, 23, Color("5f6159"))
+				_fill_circle(img, x + 2, 19, 1.2, Color("c2b9a2"))
+		"sheet":
+			_fill_rrect(img, 8, 10, 31, 29, 2, Color("777970"), INK, 2.4)
+			for x in [12.0, 20.0, 28.0]:
+				_draw_seg(img, Vector2(x, 14), Vector2(x + 5, 34), 1.1, Color("a8a594"))
+		"bag":
+			_fill_ellipse(img, 24, 30, 14, 12, Color("988163"), INK, 2.0)
+			_fill_rrect(img, 17, 11, 14, 13, 3, Color("b3a17d"), INK, 1.8)
+			_draw_seg(img, Vector2(16, 21), Vector2(32, 21), 3.0, Color("5f4c38"))
+			_draw_seg(img, Vector2(17, 28), Vector2(16, 35), 1.5, Color("6d5943"))
+		"ink":
+			_fill_rrect(img, 13, 19, 22, 21, 4, Color("526b78"), INK, 2.0)
+			_fill_rrect(img, 18, 8, 12, 12, 2, Color("817767"), INK, 2.0)
+			_fill_rect(img, 16, 24, 16, 9, Color("b4a98d"))
+			_fill_circle(img, 24, 28, 2, Color("42576a"))
+	return _tex(img)
 
 
 func _make_wire_icon() -> ImageTexture:
 	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
-	_fill_circle(img, 24, 24, 20, Color(0.08, 0.14, 0.18, 0.72), Color("7ae8c8"), 2.4)
-	# Gleaming coiled copper wire rings
+	_fill_ellipse(img, 24, 24, 13, 11, Color.TRANSPARENT, INK, 5.0)
+	# Coiled copper wire
 	_fill_ellipse(img, 24, 24, 12, 10, Color.TRANSPARENT, Color("d97a41"), 3.2)
 	_fill_ellipse(img, 24, 24, 7.5, 6, Color.TRANSPARENT, Color("f2a566"), 2.4)
 	_draw_seg(img, Vector2(12, 31), Vector2(17, 27), 2.4, Color("f2a566"))
@@ -913,17 +921,38 @@ func _make_wire_icon() -> ImageTexture:
 func _make_spoon_icon() -> ImageTexture:
 	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
-	_fill_circle(img, 24, 24, 20, Color(0.08, 0.14, 0.18, 0.72), Color("7ae8c8"), 2.4)
-	_draw_seg(img, Vector2(15, 34), Vector2(28, 21), 5.0, Color("d4e2e6"))
-	_draw_seg(img, Vector2(15, 34), Vector2(28, 21), 2.0, INK)
-	_fill_ellipse(img, 31, 17, 8, 6, Color("ebf5f7"), INK, 2.2)
+	_draw_seg(img, Vector2(15, 34), Vector2(28, 21), 6.0, INK)
+	_draw_seg(img, Vector2(15, 34), Vector2(28, 21), 3.1, Color("a9a495"))
+	_fill_ellipse(img, 31, 17, 8, 6, Color("c2baaa"), INK, 2.2)
+	return _tex(img)
+
+
+func _make_trowel_icon() -> ImageTexture:
+	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	# Wooden grip (top-right)
+	_draw_seg(img, Vector2(27, 21), Vector2(36, 12), 7.0, INK)
+	_draw_seg(img, Vector2(27, 21), Vector2(36, 12), 4.6, Color("c98a4b"))
+	# Steel ferrule + wide pointed spade blade (bottom-left)
+	_draw_seg(img, Vector2(23, 25), Vector2(28, 20), 4.2, Color("9eb3bf"))
+	_fill_ellipse(img, 18, 30, 9.0, 6.2, Color("c4d7e0"), INK, 2.2)
+	_draw_seg(img, Vector2(11, 36), Vector2(22, 26), 2.4, Color("edf6fa"))
+	return _tex(img)
+
+
+func _make_tape_icon() -> ImageTexture:
+	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	_fill_circle(img, 24, 24, 13.0, Color("b4c2c9"), INK, 2.4)
+	_fill_circle(img, 24, 24, 6.2, Color("6e553b"), INK, 2.0)
+	_fill_circle(img, 24, 24, 3.6, Color("172129"))
+	_fill_rrect(img, 26, 30, 12, 6, 1, Color("d4e0e6"), INK, 1.6)
 	return _tex(img)
 
 
 func _make_key_icon() -> ImageTexture:
 	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
-	_fill_circle(img, 24, 24, 20, Color(0.14, 0.12, 0.06, 0.75), Color("f5cf5b"), 2.4)
 	_fill_circle(img, 16, 24, 7.5, Color("f5cf5b"), INK, 2.2)
 	_fill_circle(img, 16, 24, 2.8, Color("241e10"))
 	_fill_rrect(img, 22, 21, 17, 6, 2, Color("f5cf5b"), INK, 2.0)
@@ -935,7 +964,6 @@ func _make_key_icon() -> ImageTexture:
 func _make_plank_icon() -> ImageTexture:
 	var img := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
-	_fill_circle(img, 24, 24, 20, Color(0.18, 0.10, 0.06, 0.75), Color("ff9e6b"), 2.4)
 	_fill_rrect(img, 8, 18, 32, 12, 2, Color("c48a52"), INK, 2.2)
 	_draw_seg(img, Vector2(12, 24), Vector2(36, 24), 1.5, Color("7a4e26"))
 	return _tex(img)
@@ -957,5 +985,5 @@ func _make_light_glow(sz: int) -> ImageTexture:
 		for x in sz:
 			var d := Vector2(float(x) + 0.5 - half, float(y) + 0.5 - half).length() / half
 			var a := pow(clampf(1.0 - d, 0.0, 1.0), 2.1) * 0.32
-			img.set_pixel(x, y, Color(1.0, 0.94, 0.72, a))
+			img.set_pixel(x, y, Color(1.0, 0.55, 0.19, a))
 	return _tex(img)

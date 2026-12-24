@@ -138,10 +138,24 @@ func run() -> void:
 	await until(func(): return not navigator.role.is_empty() and not smuggler.role.is_empty(), "Both clients join")
 	check(navigator.role == "Navigator" and smuggler.role == "Smuggler", "Distinct roles")
 	check(navigator.view.hud.in_cell and smuggler.view.hud.in_cell, "Start in separate cells")
+	check(navigator.block.door_nodes["n"][0].get_node("Leaf").visible, "Navigator cell starts with visible bars")
+	check(smuggler.block.door_nodes["s"][0].get_node("Leaf").visible, "Smuggler cell starts with visible bars")
 	check(not navigator.view.has("partner") and not smuggler.view.has("partner"), "Partner hidden while in cells")
 	check(not bool(navigator.view.get("partner_in_sight", true)), "partner_in_sight is false in cells")
 	check(str(navigator.view.hud.get("objective", "")).begins_with("Act 1"), "Server sends Act 1 objective")
 	check(navigator.objective.text.begins_with("Act 1"), "HUD uses authoritative Act 1 objective")
+
+	var debug_key := InputEventKey.new()
+	debug_key.keycode = KEY_X
+	debug_key.ctrl_pressed = true
+	debug_key.meta_pressed = true
+	debug_key.pressed = true
+	navigator._input(debug_key)
+	await until(func(): return navigator.view.guards.is_empty() and smuggler.view.guards.is_empty() and navigator.view.get("guards_disabled", false), "Debug disables patrols for both clients")
+	debug_key.meta_pressed = false
+	debug_key.shift_pressed = true
+	navigator._input(debug_key)
+	await until(func(): return not navigator.view.get("guards_disabled", true) and not smuggler.view.get("guards_disabled", true), "Restore patrols with alternative shortcut")
 
 	# Read the 3-symbol tattoo and verify privacy + icon formatting.
 	await tap(navigator, KEY_M)
@@ -182,11 +196,15 @@ func run() -> void:
 	check(int(smuggler.view.minigame.get("pins", 0)) == 2, "Cell lock has 2 pins")
 	await pick_lock(smuggler)
 	await until(func(): return "s" in smuggler.view.doors, "Smuggler unlocks door s")
+	check(not smuggler.block.door_nodes["s"][0].get_node("Leaf").visible,
+		"Unlocked cell hides its bars and leaves the jambs in place")
 
 	# ACT 2a: Navigator waits inside safe cell until gallery_west is heading east on the north lane,
 	# slips behind it to grab Copper Wire, then heads straight to central bars while guard moves south/west.
 	await tap(navigator, KEY_E)
 	await until(func(): return "n" in navigator.view.doors, "Navigator opens door n")
+	check(not navigator.block.door_nodes["n"][0].get_node("Leaf").visible,
+		"Unlocked cell hides its bars and leaves the jambs in place")
 	await wait_guard(navigator, "gallery_west", func(g: Dictionary) -> bool:
 		return float(g.pos[1]) <= 9.0 and float(g.pos[0]) >= 7.0 and float(g.pos[0]) <= 11.5 and float(g.dir[0]) > 0.5,
 		"heading east on north lane")
@@ -271,6 +289,8 @@ func run() -> void:
 		"Courtyard Gate Y is ready for synchronized hold")
 	check(navigator.prison_hud.reunion_card.visible, "Reunion progress card appears in PrisonHUD")
 	check("Y" not in navigator.view.doors, "Courtyard Gate waits for synchronized hold")
+	check(navigator.block.door_nodes["Y"].size() == 1, "Two-tile courtyard opening uses a single gate")
+	check(navigator.block.door_nodes["Y"][0].get_node("Leaf").visible, "Closed courtyard gate blocks the full opening")
 
 	key(navigator, KEY_E, true)
 	key(smuggler, KEY_E, true)
@@ -281,12 +301,25 @@ func run() -> void:
 	key(navigator, KEY_E, false)
 	key(smuggler, KEY_E, false)
 	check(not navigator.prison_hud.reunion_card.visible, "Reunion card hides after gate opens")
+	check(not navigator.block.door_nodes["Y"][0].get_node("Leaf").visible, "Courtyard gate clears the opening on both tiles")
 
 	# Quick courtyard check confirming independent cameras/sectors (2D y-axis).
 	await walk(navigator, KEY_S, func(): return float(navigator.view.position[1]) >= 19.3, "Navigator enters courtyard")
 	check(navigator.view.sector == "courtyard" and smuggler.view.sector == "corridor", "Clients have independent sectors")
 	check(navigator.camera.position.y > smuggler.camera.position.y + 32.0, "2D cameras follow their own players")
 
+	debug_key.keycode = KEY_O
+	navigator._input(debug_key)
+	await until(func(): return navigator.view.get("doors_override", false) and smuggler.view.get("doors_override", false),
+		"Ctrl+Shift+O opens doors for both players")
+	for door_id in navigator.block.door_defs:
+		check(door_id in smuggler.view.doors, "Debug opens " + str(door_id))
+	check(not navigator.block.inmate_grilles[0].visible, "Inmate grilles open in debug")
+	navigator._input(debug_key)
+	await until(func(): return not navigator.view.get("doors_override", true) and not smuggler.view.get("doors_override", true),
+		"Restore normal locks")
+	check("Y" in navigator.view.doors and "service_exit" not in navigator.view.doors, "Normal progress survives debug")
+	check(navigator.block.inmate_grilles[0].visible, "Inmate grilles restored")
 	smuggler.leave_room()
 	await until(func(): return navigator.role.is_empty() and navigator.lobby.visible, "Partner leaves and the room closes")
 	if not failed:

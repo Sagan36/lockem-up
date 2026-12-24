@@ -2,7 +2,7 @@ import math
 import unittest
 from copy import deepcopy
 
-from server.cell_block import CROUCH_VISION_FACTOR, DIALOGUE, SIGNAL_RANGE, CellBlockSession, load_map, validate_map
+from server.cell_block import MEAL_START, ROUTINE_PHASES, ROUTINE_CYCLE_TICKS, CROUCH_VISION_FACTOR, DIALOGUE, SIGNAL_RANGE, CellBlockSession, load_map, validate_map
 from server.session import HZ, NAV, ROLES, SMUG, SYMBOLS
 
 
@@ -34,6 +34,125 @@ def pick_current_lock(game, role):
 
 
 class CellBlockTests(unittest.TestCase):
+    def test_host_can_toggle_patrols_for_both_roles(self):
+        game = CellBlockSession()
+        count = len(game.guards)
+        toggle = {"press": ["toggle_guards"]}
+        game.tick({SMUG: toggle})
+        self.assertEqual(len(game.guards), count)
+        game.tick({NAV: toggle})
+        for role in ROLES:
+            self.assertTrue(game.view(role)["guards_disabled"])
+            self.assertFalse(game.view(role)["guards"])
+            self.assertFalse(game.voice_guard_risk(role))
+        game.tick({NAV: toggle})
+        self.assertEqual(len(game.guards), count)
+        self.assertFalse(game.guards_disabled)
+
+    def test_debug_doors_are_reversible_and_independent(self):
+        game = CellBlockSession()
+        game.reunited = True
+        game.open_doors.update("nsABY")
+        game.ticks = MEAL_START * HZ - 1
+        toggle = {"press": ["toggle_doors"]}
+        game.tick({SMUG: toggle})
+        self.assertTrue(game.closed("h"))
+        game.tick({NAV: toggle})
+        self.assertTrue(game.guards)
+        self.assertFalse(any(game.closed(mark) for mark in game.doors))
+        self.assertTrue(game.view(SMUG)["doors_override"])
+        self.assertTrue(game.can_stand(9.5, 6.5))
+        game.tick({NAV: toggle})
+        self.assertTrue(game.closed("h"))
+        self.assertTrue(game.closed("S"))
+        self.assertFalse(game.can_stand(9.5, 6.5))
+        self.assertFalse(game.closed("Y"))
+
+    def test_quarry_pay_shop_theft_and_digging(self):
+        game = CellBlockSession()
+        game.reunited = True
+        ignore_players(game)
+
+        def visit(station):
+            place(game, NAV, *game.activities[station]["position"])
+            game.tick({NAV: {"press": ["use"]}})
+
+        visit("tool_rack")
+        self.assertFalse(game.active_dig_tool(NAV))
+        visit("mining")
+        for _ in range(3):
+            mg = game.minigame_view(NAV)
+            game.tick({NAV: {"press": [SYMBOLS[mg["choices"].index(mg["task"])]]}})
+        self.assertEqual(game.money[NAV], 18)
+        visit("shop")
+        self.assertEqual(len(game.minigame_view(NAV)["stock"]), 4)
+        game.tick({NAV: {"press": ["NOW"]}})
+        self.assertEqual(game.money[NAV], 18)
+        game.tick({NAV: {"press": ["Triangle", "drop"]}})
+        self.assertTrue(game.has_item(NAV, "duct_tape"))
+        self.assertEqual(game.money[NAV], 0)
+        visit("tool_rack")
+        self.assertEqual(game.active_dig_tool(NAV), "flimsy_pickaxe")
+        self.assertGreater(game.personal_heat[NAV], 0)
+        visit("tool_rack")
+        self.assertEqual(len(game.inventory[NAV]), 2)
+        place(game, NAV, *game.tunnel["entry"])
+        game.tick({NAV: {"held": ["use"]}})
+        self.assertGreater(game.tunnel_stage_progress, 0)
+
+    def test_escort_closure_and_sleep_vote(self):
+        game = CellBlockSession()
+        game.reunited = True
+        game.open_doors.update("nsABY")
+        place(game, NAV, *game.activities["mining"]["position"])
+        game.ticks = ROUTINE_PHASES[0][1] * HZ - 1
+        for _ in range(18 * HZ):
+            game.tick({})
+        self.assertEqual(len(game.escorts), 2)
+        for role in ROLES:
+            self.assertEqual(game.tile_at(game.players[role].pos), "f")
+        place(game, SMUG, *game.activities["shop"]["position"])
+        game.act_use(SMUG)
+        game.ticks = MEAL_START * HZ - 1
+        game.tick({})
+        self.assertIsNone(game.minigames[SMUG])
+        self.assertEqual(game.tile_at(game.players[SMUG].pos), "f")
+        self.assertTrue(game.closed("h") and game.closed("M"))
+        game.ticks += ROUTINE_PHASES[2][1] * HZ
+        game.tick({})
+        self.assertFalse(game.closed("h"))
+        self.assertTrue(game.closed("M"))
+        game.ticks = ROUTINE_CYCLE_TICKS - ROUTINE_PHASES[-1][1] * HZ - 1
+        game.tick({})
+        self.assertTrue(game.closed("n") and game.closed("s"))
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.schedule, "lockdown")
+        game.tick({SMUG: {"press": ["use"]}})
+        self.assertEqual(game.schedule, "free_time")
+        self.assertFalse(game.closed("n") or game.closed("s"))
+        self.assertEqual(game.prison_clock(), "08:00")
+
+    def test_workstations_pay_only_completed_tasks_and_quota(self):
+        for job_id, job in CellBlockSession().catalog["jobs"].items():
+            game = CellBlockSession()
+            game.reunited = True
+            ignore_players(game)
+            place(game, NAV, *game.activities[job_id]["position"])
+            for _ in range(job["quota"]):
+                game.tick({NAV: {"press": ["use"]}})
+                for step in range(3):
+                    mg = game.minigame_view(NAV)
+                    self.assertEqual(mg["step"], step)
+                    key = SYMBOLS[mg["choices"].index(mg["task"])]
+                    game.tick({NAV: {"press": [key]}})
+                self.assertIsNone(game.minigames[NAV])
+            self.assertEqual(game.vitals_sys.money[NAV], job["quota"] * job["pay_per_task"] + job["bonus"])
+            self.assertEqual(game.vitals_sys.money[SMUG], 0)
+            game.tick({NAV: {"press": ["use"]}})
+            game.tick({NAV: {"held": ["left"]}})
+            self.assertIsNone(game.minigames[NAV])
+
+
     def test_cells_block_signals_even_with_top_down_visibility(self):
         game = CellBlockSession()
         game.open_doors.add("n")
@@ -283,7 +402,8 @@ class CellBlockTests(unittest.TestCase):
         self.assertEqual(game.routine_state()[0], "free_time")
         self.assertEqual(game.sector_access(NAV), "allowed")
 
-        game.ticks = int(82 * 60)
+        game.reunited = True
+        game.ticks = ROUTINE_CYCLE_TICKS - ROUTINE_PHASES[-1][1] * HZ
         self.assertEqual(game.routine_state()[0], "lockdown")
         self.assertEqual(game.sector_access(NAV), "restricted")
         n.x, n.z = 3.5, 3.5
@@ -638,7 +758,8 @@ class CellBlockTests(unittest.TestCase):
         # Advance into meal_time and confirm athletes start walking toward Canteen.
         athlete = game.npc_by_id["athlete_1"]
         start_pos = athlete.pos
-        game.ticks = int(46 * 60)
+        game.reunited = True
+        game.ticks = (MEAL_START + 1) * HZ
         for _ in range(40):
             game.tick({})
         self.assertNotEqual(athlete.pos, start_pos)
@@ -793,7 +914,7 @@ class CellBlockTests(unittest.TestCase):
                     # Guards only move on once they really stand on the waypoint.
                     self.assertLessEqual(math.dist(guard.pos, guard.waypoints[index]), 0.1, guard.id)
                     visited[guard.id].append(index)
-        self.assertEqual(len(visited), 5)
+        self.assertEqual(len(visited), 6)
         for guard in game.guards:
             count = len(guard.waypoints)
             expected = [i % count for i in range(len(visited[guard.id]))]
@@ -1208,3 +1329,78 @@ class CellBlockTests(unittest.TestCase):
         for _ in range(HZ):
             game.tick({})
         self.assertEqual(game.view(NAV)["hud"]["feedback"], "")
+
+    def test_vitals_energy_clock_and_personal_heat(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        v0 = game.view(NAV)
+        self.assertEqual(v0["hud"]["vitals"]["hp"], 100)
+        self.assertEqual(v0["hud"]["vitals"]["energy"], 100)
+        self.assertEqual(v0["hud"]["vitals"]["personal_heat"], 0)
+        self.assertEqual(v0["layer"], 1)
+        self.assertRegex(v0["routine"]["clock"], r"^\d\d:\d\d$")
+
+        # Digging drains energy and tool durability; resting in cell recovers energy.
+        spoon = game.items["metal_spoon"]
+        place(game, NAV, *spoon["position"])
+        game.tick({NAV: {"press": ["use"]}})
+        place(game, NAV, *game.tunnel["entry"])
+        for _ in range(HZ):
+            game.tick({NAV: {"held": ["use"]}})
+        self.assertLess(game.energy[NAV], 100.0)
+        self.assertLess(game.items["metal_spoon"]["durability"], 100.0)
+
+        # Personal heat rises when spotted and decays out of sight.
+        game.add_personal_heat(NAV, 50.0)
+        self.assertEqual(game.view(NAV)["hud"]["vitals"]["personal_heat"], 50)
+        for _ in range(2 * HZ):
+            game.tick({})
+        self.assertLess(game.personal_heat[NAV], 50.0)
+
+    def test_six_slot_hotbar_selection_durability_break_and_duct_tape_repair(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        game.reunited = True
+
+        # Pick up 4 distinct non-bulky items into the 6-slot hotbar.
+        for iid in ("copper_wire", "metal_spoon", "garden_trowel", "duct_tape"):
+            place(game, NAV, *game.items[iid]["position"])
+            game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(len(game.inventory[NAV]), 4)
+        hotbar = game.view(NAV)["hud"]["hotbar"]
+        self.assertEqual(len(hotbar["slots"]), 6)
+
+        # Select slot 2 (metal_spoon) via key action, damage it, then repair with duct tape (H).
+        game.tick({NAV: {"press": ["Circle"]}})
+        self.assertEqual(game.selected_slot[NAV], 1)
+        self.assertEqual(game.view(NAV)["hud"]["hotbar"]["equipped"]["id"], "metal_spoon")
+        game.items["metal_spoon"]["durability"] = 40.0
+        self.assertEqual(game.view(NAV)["hud"]["hotbar"]["equipped"]["durability_pct"], 40)
+
+        game.tick({NAV: {"press": ["repair"]}})
+        self.assertEqual(int(round(game.items["metal_spoon"]["durability"])), 85)
+        self.assertEqual(game.items["duct_tape"]["state"], "used")
+
+        # Cycling slots wraps cleanly around 6 slots; breaking a tool resets replacement to origin.
+        game.tick({NAV: {"press": ["cycle_slot"]}})
+        self.assertEqual(game.selected_slot[NAV], 2)
+        broken = game.damage_item(NAV, "garden_trowel", 150.0)
+        self.assertTrue(broken)
+        self.assertNotIn("garden_trowel", game.inventory[NAV])
+        self.assertEqual(game.items["garden_trowel"]["state"], "world")
+        self.assertEqual(game.items["garden_trowel"]["durability"], 100.0)
+
+    def test_library_study_minigame_grants_intellect_and_widens_lockpick(self):
+        game = CellBlockSession()
+        ignore_players(game)
+        game.reunited = True
+        base_tol = game._lockpick_tolerance(NAV)
+        place(game, NAV, *game.activities["library"]["position"])
+        game.tick({NAV: {"press": ["use"]}})
+        self.assertEqual(game.minigames[NAV]["kind"], "library")
+        for _ in range(3):
+            target = game.view(NAV)["minigame"]["target"]
+            game.tick({NAV: {"press": [SYMBOLS[target - 1]]}})
+        self.assertIsNone(game.minigames[NAV])
+        self.assertEqual(game.stats[NAV]["intellect"], 33)
+        self.assertGreater(game._lockpick_tolerance(NAV), base_tol)

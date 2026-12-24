@@ -1,22 +1,23 @@
 extends Node2D
 
-# Pure 2D Prison Architect 1-inspired renderer for the Cell Block prison.
-# Preserves all server mechanics, doors, guards, items, stashes, pass-throughs,
-# distractors, acoustics, patrol read, and routine lighting while matching the
-# crisp top-down vector-ink visual style of Prison Architect 1.
+# Cutaway prison renderer using the server's movement grid as its floor plan.
 
 const PAAssets := preload("res://scripts/world/pa_assets.gd")
+const WaterShader := preload("res://shaders/water_ocean.gdshader")
+const RayLightShader := preload("res://shaders/ray_light.gdshader")
 const MAP_PATH := "res://maps/cell_block.json"
 const TILE := 48.0
-const INK := Color("181c22")
+const INK := Color("201813")
 
 var assets := PAAssets.new()
 var map_version: int
 var layout: Array
 var sectors: Dictionary
 var points: Dictionary
+var raw_doors: Dictionary = {}
 var door_defs := {}
 var door_nodes := {}
+var inmate_grilles: Array[Node2D] = []
 var door_cells := {}
 var sight_grid := PackedByteArray()
 var panel_sprite: Sprite2D
@@ -27,14 +28,28 @@ var map_w := 0
 var map_h := 0
 var floor_sectors := {}
 var world_tint: CanvasModulate
+var ocean_backdrop: ColorRect
+var ocean_mat: ShaderMaterial
 var floor_layer: Node2D
+var static_shadow_layer: Node2D
+var shadow_layer: Node2D
 var wall_layer: Node2D
 var cone_layer: Node2D
 var entities_layer: Node2D
+var ray_light_layer: Node2D
+var dynamic_light_layer: Node2D
 var overlay_layer: Node2D
 var speech_layer: Node2D
 var unshaded := CanvasItemMaterial.new()
+var ray_light_mat: ShaderMaterial
+var dynamic_light_mat: ShaderMaterial
 var dynamic_state := {}
+var light_sources: Array = []
+var light_cache_dirty := true
+var last_light_phase := ""
+var last_light_blackout := false
+var shadow_vec := Vector2(10.0, 12.0)
+var shadow_alpha := 0.28
 
 var player_nodes := {}
 var guard_nodes := {}
@@ -77,6 +92,7 @@ func build() -> bool:
 	layout = data.layout
 	sectors = data.sectors
 	points = data.points
+	raw_doors = data.doors
 	map_h = layout.size()
 	map_w = 0
 	for line_var in layout:
@@ -84,6 +100,12 @@ func build() -> bool:
 
 	assets.build_all()
 	unshaded.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	ray_light_mat = ShaderMaterial.new()
+	ray_light_mat.shader = RayLightShader
+	ray_light_mat.set_shader_parameter("intensity", 0.78)
+	dynamic_light_mat = ShaderMaterial.new()
+	dynamic_light_mat.shader = RayLightShader
+	dynamic_light_mat.set_shader_parameter("intensity", 0.44)
 
 	floor_sectors.clear()
 	for sector_var in sectors:
@@ -94,6 +116,7 @@ func build() -> bool:
 
 	door_defs.clear()
 	door_nodes.clear()
+	inmate_grilles.clear()
 	door_cells.clear()
 	# Keep a solid border (and solid padding for short rows) for grid traversal.
 	sight_grid.resize((map_w + 2) * (map_h + 2))
@@ -106,24 +129,52 @@ func build() -> bool:
 
 	# Routine mood tinting
 	world_tint = CanvasModulate.new()
-	world_tint.color = Color.WHITE
+	world_tint.color = Color("e1d3c4")
 	add_child(world_tint)
 
-	# 1. Floor, ocean, island exterior, and wall AO layer (z = 2)
+	# 0. GPU Shader Animated Coastal Ocean Backdrop (z = 1, tight margin for fast GPU fill)
+	ocean_backdrop = ColorRect.new()
+	ocean_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ocean_backdrop.position = Vector2(-14.0 * TILE, -14.0 * TILE)
+	ocean_backdrop.size = Vector2(float(map_w + 28) * TILE, float(map_h + 28) * TILE)
+	ocean_backdrop.z_index = 1
+	ocean_mat = ShaderMaterial.new()
+	ocean_mat.shader = WaterShader
+	ocean_mat.set_shader_parameter("deep_color", Color("192329"))
+	ocean_mat.set_shader_parameter("shallow_color", Color("303e3e"))
+	ocean_backdrop.material = ocean_mat
+	add_child(ocean_backdrop)
+
+	# 1. Floor, island exterior, and wall AO layer (z = 2)
 	floor_layer = _DrawLayer.new()
 	floor_layer.z_index = 2
 	floor_layer.draw_cb = _draw_floors_and_exterior
 	add_child(floor_layer)
 
-	# 2. Stenciled Prison Architect floor sector labels (z = 6)
+	# 1b. Static baked cast shadows from walls & furniture (drawn ONCE — zero per-frame tile loop!)
+	static_shadow_layer = _DrawLayer.new()
+	static_shadow_layer.z_index = 7
+	static_shadow_layer.draw_cb = _draw_static_shadows
+	add_child(static_shadow_layer)
+
+	# 1c. Lightweight dynamic character shadows only (z = 8)
+	shadow_layer = _DrawLayer.new()
+	shadow_layer.z_index = 8
+	shadow_layer.draw_cb = _draw_character_shadows
+	add_child(shadow_layer)
+
 	_build_floor_stencils()
 
 	# 3. Furniture, cell details, room props, and exterior trees/watchtowers (z = 10..12)
+	entities_layer = Node2D.new()
+	entities_layer.z_index = 20
+	entities_layer.y_sort_enabled = true
+	add_child(entities_layer)
+
 	_build_exterior_props()
 	_build_layout_props(data.doors)
 	_build_room_decor()
 
-	# 4. Crisp Prison Architect walls + brick front facades + iron bars (z = 15)
 	wall_layer = _DrawLayer.new()
 	wall_layer.z_index = 15
 	wall_layer.draw_cb = _draw_walls_and_bars
@@ -136,10 +187,19 @@ func build() -> bool:
 	cone_layer.draw_cb = _draw_vision
 	add_child(cone_layer)
 
-	entities_layer = Node2D.new()
-	entities_layer.z_index = 20
-	entities_layer.y_sort_enabled = true
-	add_child(entities_layer)
+	# 5b. GPU-Shader Raytraced (DDA-occluded) static & emergency light pools (z = 24)
+	ray_light_layer = _DrawLayer.new()
+	ray_light_layer.z_index = 6
+	ray_light_layer.material = ray_light_mat
+	ray_light_layer.draw_cb = _draw_raytraced_lights
+	add_child(ray_light_layer)
+
+	# 5c. GPU-Shader real-time raytraced dynamic flashlights, searchlights & player halo (z = 25)
+	dynamic_light_layer = _DrawLayer.new()
+	dynamic_light_layer.z_index = 9
+	dynamic_light_layer.material = dynamic_light_mat
+	dynamic_light_layer.draw_cb = _draw_dynamic_ray_lights
+	add_child(dynamic_light_layer)
 
 	overlay_layer = _DrawLayer.new()
 	overlay_layer.z_index = 26
@@ -155,25 +215,52 @@ func build() -> bool:
 	# 6. Points of interest (inspect notes & room signs) (z = 22)
 	_build_points()
 
-	# 7. Warm Prison Architect overhead ceiling light pools (z = 26)
+	# 7. Raytraced overhead prison lights, security lamps & exterior floodlights
 	_build_ceiling_lights()
 
 	floor_layer.queue_redraw()
+	static_shadow_layer.queue_redraw()
+	shadow_layer.queue_redraw()
 	wall_layer.queue_redraw()
+	_rebuild_light_polygons()
+	ray_light_layer.queue_redraw()
 	return true
 
 
 func _process(delta: float) -> void:
 	anim_time += delta
 	if world_tint:
-		var target_col := Color("ffffff")
+		var target_col := Color("e1d3c4")
+		var target_sv := Vector2(10.0, 12.0)
+		var target_sa := 0.28
 		if blackout_active:
-			target_col = Color("3b4963")
-		elif target_phase == "meal_time":
-			target_col = Color("ffe6c4")
-		elif target_phase == "lockdown":
-			target_col = Color("8aa7d1")
-		world_tint.color = world_tint.color.lerp(target_col, clampf(delta * 4.0 if blackout_active else delta * 2.5, 0.0, 1.0))
+			target_col = Color("615c59")
+			target_sv = Vector2(-6.0, 14.0)
+			target_sa = 0.36
+		elif target_phase in ["meal_time", "meal_call"]:
+			target_col = Color("edc8a2")
+			target_sv = Vector2(14.0, 9.0)
+			target_sa = 0.30
+		elif target_phase in ["night_call", "lockdown"]:
+			target_col = Color("818fb3") if target_phase == "lockdown" else Color("ca9477")
+			target_sv = Vector2(-9.0, 13.0)
+			target_sa = 0.32
+		var lerp_rate := clampf(delta * (4.0 if blackout_active else 2.2), 0.0, 1.0)
+		world_tint.color = world_tint.color.lerp(target_col, lerp_rate)
+		shadow_vec = shadow_vec.lerp(target_sv, lerp_rate)
+		shadow_alpha = lerpf(shadow_alpha, target_sa, lerp_rate)
+	if ocean_mat:
+		if blackout_active:
+			ocean_mat.set_shader_parameter("shimmer_strength", 0.12)
+		elif target_phase in ["meal_time", "meal_call"]:
+			ocean_mat.set_shader_parameter("glint_color", Color("ffd494"))
+			ocean_mat.set_shader_parameter("shimmer_strength", 0.34)
+		elif target_phase in ["night_call", "lockdown"]:
+			ocean_mat.set_shader_parameter("glint_color", Color("8fb8e8"))
+			ocean_mat.set_shader_parameter("shimmer_strength", 0.20)
+		else:
+			ocean_mat.set_shader_parameter("glint_color", Color("a4b7b3"))
+			ocean_mat.set_shader_parameter("shimmer_strength", 0.28)
 
 	# Smoothly animate visible guards and all 18 NPCs every frame.
 	for guard_var in guard_nodes.values():
@@ -191,6 +278,19 @@ func _process(delta: float) -> void:
 			animate_character(nnode, npos, delta, false, false, ndir)
 			if speech_bubbles.has(nid):
 				_position_speech(speech_bubbles[nid], nnode.position, delta)
+
+	# Rebuild & redraw static raytraced lights ONLY when doors/phase/blackout actually change!
+	if light_cache_dirty or last_light_phase != target_phase or last_light_blackout != blackout_active or blackout_active:
+		if light_cache_dirty:
+			_rebuild_light_polygons()
+		last_light_phase = target_phase
+		last_light_blackout = blackout_active
+		if ray_light_layer:
+			ray_light_layer.queue_redraw()
+	if shadow_layer and not dynamic_state.is_empty():
+		shadow_layer.queue_redraw()
+	if dynamic_light_layer and not dynamic_state.is_empty():
+		dynamic_light_layer.queue_redraw()
 
 	# Smoothly redraw tactical overlay animations (voice rings, radio waves, brawl pulse)
 	if overlay_layer and not dynamic_state.is_empty():
@@ -213,48 +313,33 @@ func _is_wall(x: int, z: int) -> bool:
 	return line[x] == "#"
 
 
-func _floor_tex_for(mark: String, sector_name: String) -> Texture2D:
-	if mark == "w":
-		return assets.floors["dock"]
-	if mark == "c":
-		return assets.floors["yard"]
-	if mark in ["y", "h"]:
-		return assets.floors["path"]
-	if sector_name == "coast":
-		return assets.floors["sand"]
-	if sector_name in ["library", "director"]:
-		return assets.floors["wood"]
-	if sector_name == "mess_hall":
-		return assets.floors["canteen"]
-	if sector_name == "security":
-		return assets.floors["security"]
-	if sector_name == "maintenance":
-		return assets.floors["maintenance"]
-	if sector_name == "storage":
-		return assets.floors["storage"]
-	if sector_name == "perimeter":
-		return assets.floors["perimeter"]
-	if sector_name == "corridor":
-		return assets.floors["corridor"]
-	if mark == ".":
-		return assets.floors["cell"]
-	return assets.floors["gallery"]
+func _floor_tex_for(mark: String, sector_name: String, tile: Vector2i) -> Texture2D:
+	var material: String = {
+		"dorm": "cell", "exchange": "wood", "garden": "yard", "ring": "wood", "quarry": "maintenance",
+		"coast": "sand", "library": "wood", "director": "wood", "mess_hall": "canteen",
+		"security": "security", "maintenance": "maintenance", "storage": "storage",
+		"perimeter": "perimeter", "corridor": "corridor",
+	}.get(sector_name, "gallery")
+	match mark:
+		"w": material = "dock"
+		"c": material = "yard"
+		"y", "h": material = "path"
+		".", "n", "s", "=": material = "cell"
+	var slabs: Array = assets.floors.get(material + "_slabs", [])
+	if not slabs.is_empty():
+		return slabs[posmod(hash(tile), slabs.size())]
+	return assets.floors[material]
 
 
 func _draw_floors_and_exterior(canvas: Node2D) -> void:
-	var pad_tiles := 20
-	var water_tex: Texture2D = assets.floors["water"]
 	var grass_tex: Texture2D = assets.floors["yard"]
 	var path_tex: Texture2D = assets.floors["path"]
 
-	# 1. Vast surrounding ocean tiles so the player never sees black void.
-	for tz in range(-pad_tiles, map_h + pad_tiles, 2):
-		for tx in range(-pad_tiles, map_w + pad_tiles, 2):
-			canvas.draw_texture_rect(water_tex, Rect2(float(tx) * TILE, float(tz) * TILE, TILE * 2.0, TILE * 2.0), false)
-
-	# 2. Island grassy landmass outside North, West, and East prison walls.
+	# 1. Island grassy landmass outside North, West, and East prison walls (ocean shader sits behind at z=1).
 	var island_rect := Rect2(-10.0 * TILE, -10.0 * TILE, float(map_w + 20) * TILE, 68.0 * TILE)
-	canvas.draw_rect(island_rect.grow(10.0), Color("4f5959"))  # rocky coastal rim
+	# Soft coastal surf foam + rocky shoreline rim
+	canvas.draw_rect(island_rect.grow(22.0), Color("9dac9954"))
+	canvas.draw_rect(island_rect.grow(11.0), Color("555549"))
 	for tz in range(-10, 58, 2):
 		for tx in range(-10, map_w + 10, 2):
 			if tx >= 0 and tx < map_w and tz >= 0 and tz < map_h:
@@ -268,7 +353,6 @@ func _draw_floors_and_exterior(canvas: Node2D) -> void:
 				continue
 			canvas.draw_texture_rect(path_tex, Rect2(float(tx) * TILE, float(tz) * TILE, TILE, TILE), false)
 
-	# Outer perimeter fence line around the apron (Prison Architect dashed steel fence).
 	var fence_rect := Rect2(-3.2 * TILE, -3.2 * TILE, (float(map_w) + 6.4) * TILE, 61.2 * TILE)
 	canvas.draw_rect(fence_rect, Color("3c474d"), false, 4.0)
 	for ix in range(-3, map_w + 4, 2):
@@ -277,20 +361,19 @@ func _draw_floors_and_exterior(canvas: Node2D) -> void:
 		canvas.draw_circle(Vector2(-3.2 * TILE, float(iz) * TILE), 4.0, INK)
 		canvas.draw_circle(Vector2((float(map_w) + 3.2) * TILE, float(iz) * TILE), 4.0, INK)
 
-	# 4. Prison interior floor tiles + authentic Prison Architect wall Ambient Occlusion shading.
 	var ao_dark := Color(0.0, 0.0, 0.0, 0.24)
 	var ao_soft := Color(0.0, 0.0, 0.0, 0.13)
 	for z in map_h:
 		var line: String = str(layout[z])
 		for x in line.length():
 			var mark := line[x]
-			if mark == " " or mark == "~" or mark == "Q":
+			if mark in " ~Q#":
 				continue
 			var rect := Rect2(float(x) * TILE, float(z) * TILE, TILE, TILE)
 			var sector_name: String = floor_sectors.get(mark, "")
-			canvas.draw_texture_rect(_floor_tex_for(mark, sector_name), rect, false)
+			canvas.draw_texture_rect(_floor_tex_for(mark, sector_name, Vector2i(x, z)), rect, false)
 
-			if mark != "#":
+			if mark not in "|=":
 				# Soft dark AO strip hugging adjacent walls (iconic PA 1 room depth!)
 				if _is_wall(x, z - 1):
 					canvas.draw_rect(Rect2(rect.position.x, rect.position.y, TILE, 12.0), ao_dark)
@@ -303,10 +386,17 @@ func _draw_floors_and_exterior(canvas: Node2D) -> void:
 				if _is_wall(x, z + 1):
 					canvas.draw_rect(Rect2(rect.position.x, rect.end.y - 7.0, TILE, 7.0), ao_soft)
 
+			if mark == ":" and z == 8:
+				var lane := Rect2(rect.position + Vector2(0, 29), Vector2(TILE, 5))
+				canvas.draw_rect(lane, Color("a47238b0"))
+				for chip in 7:
+					var scratch := posmod(hash(Vector3i(x, z, chip)), 46)
+					canvas.draw_rect(Rect2(lane.position + Vector2(scratch, chip % 4), Vector2(2, 1)), Color("483729a0"))
 			if mark == "+":
-				# Contact/signal regroup floor tile marker
-				canvas.draw_rect(rect.grow(-6.0), Color(0.28, 0.78, 0.66, 0.28))
-				canvas.draw_rect(rect.grow(-6.0), Color("2b8a74"), false, 2.5)
+				var side := 1 if x + 1 < line.length() and line[x + 1] == "|" else -1
+				for i in 2:
+					var v := rect.get_center() + Vector2(side * (i * 10 - 5), 0)
+					canvas.draw_polyline(PackedVector2Array([v + Vector2(-side * 6, -8), v + Vector2(side * 2, 0), v + Vector2(-side * 6, 8)]), Color("dea455bb"), 3, true)
 
 	# Courtyard chalk court lines
 	var court := Rect2(13.5 * TILE, 20.5 * TILE, 10.0 * TILE, 7.0 * TILE)
@@ -314,42 +404,35 @@ func _draw_floors_and_exterior(canvas: Node2D) -> void:
 
 
 func _draw_walls_and_bars(canvas: Node2D) -> void:
-	var top_tex: Texture2D = assets.walls["top"]
-	var front_tex: Texture2D = assets.walls["front"]
-
 	for z in map_h:
-		var line: String = str(layout[z])
+		var line: String = layout[z]
 		for x in line.length():
-			var mark := line[x]
-			var rect := Rect2(float(x) * TILE, float(z) * TILE, TILE, TILE)
-			if mark == "#":
-				var south_open := not _is_wall(x, z + 1)
-				canvas.draw_texture_rect(front_tex if south_open else top_tex, rect, false)
-				# Continuous bold ink outline only on exposed wall borders (seamless PA masonry!)
-				if not _is_wall(x, z - 1):
-					canvas.draw_line(rect.position, Vector2(rect.end.x, rect.position.y), INK, 3.0)
-				if not _is_wall(x, z + 1):
-					canvas.draw_line(Vector2(rect.position.x, rect.end.y), rect.end, INK, 3.0)
-				if not _is_wall(x - 1, z):
-					canvas.draw_line(rect.position, Vector2(rect.position.x, rect.end.y), INK, 3.0)
-				if not _is_wall(x + 1, z):
-					canvas.draw_line(Vector2(rect.end.x, rect.position.y), rect.end, INK, 3.0)
-			elif mark == "|":
-				# Vertical prison bars partition
-				canvas.draw_rect(Rect2(rect.position.x + TILE * 0.36, rect.position.y, TILE * 0.28, TILE), Color(0, 0, 0, 0.16))
-				canvas.draw_line(Vector2(rect.position.x + TILE * 0.5, rect.position.y), Vector2(rect.position.x + TILE * 0.5, rect.end.y), Color("36424a"), 5.0)
-				for i in 4:
-					var by := rect.position.y + (float(i) + 0.5) * (TILE / 4.0)
-					canvas.draw_circle(Vector2(rect.position.x + TILE * 0.5, by), 5.0, Color("7e919c"))
-					canvas.draw_arc(Vector2(rect.position.x + TILE * 0.5, by), 5.0, 0.0, TAU, 12, INK, 2.0)
-			elif mark == "=":
-				# Horizontal prison bars front
-				canvas.draw_rect(Rect2(rect.position.x, rect.position.y + TILE * 0.38, TILE, TILE * 0.28), Color(0, 0, 0, 0.16))
-				canvas.draw_line(Vector2(rect.position.x, rect.position.y + TILE * 0.5), Vector2(rect.end.x, rect.position.y + TILE * 0.5), Color("36424a"), 5.0)
-				for i in 4:
-					var bx := rect.position.x + (float(i) + 0.5) * (TILE / 4.0)
-					canvas.draw_circle(Vector2(bx, rect.position.y + TILE * 0.5), 5.0, Color("7e919c"))
-					canvas.draw_arc(Vector2(bx, rect.position.y + TILE * 0.5), 5.0, 0.0, TAU, 12, INK, 2.0)
+			if line[x] != "#":
+				continue
+			var rect := Rect2(Vector2(x, z) * TILE, Vector2(TILE, TILE))
+			var variant := posmod(hash(Vector2i(x, z)), 4)
+			var exposed := not _is_wall(x, z + 1)
+			var ledge := 15.0 if exposed else TILE
+			canvas.draw_texture_rect(assets.walls["cap"][variant], Rect2(rect.position, Vector2(TILE, ledge)), false)
+			if exposed:
+				canvas.draw_texture_rect(assets.walls["face"][variant], Rect2(rect.position + Vector2(0, ledge), Vector2(TILE, 25)), false)
+				canvas.draw_texture_rect(assets.walls["foot"][variant], Rect2(rect.position + Vector2(0, 40), Vector2(TILE, 8)), false)
+				canvas.draw_line(rect.position + Vector2(0, ledge), rect.position + Vector2(TILE, ledge), INK, 2.0)
+				canvas.draw_line(Vector2(rect.position.x, rect.end.y), rect.end, INK, 2.5)
+			if not _is_wall(x - 1, z):
+				canvas.draw_rect(Rect2(rect.position, Vector2(3, TILE)), Color("241b1680"))
+			if not _is_wall(x + 1, z):
+				canvas.draw_rect(Rect2(rect.position + Vector2(TILE - 5, 0), Vector2(5, TILE)), Color("241b16a0"))
+			# Surface conduit along the cell row and the main service walls.
+			if exposed and z in [0, 14, 17, 29] and x > 0 and x < map_w - 1:
+				var a := rect.position + Vector2(0, 22)
+				var b := a + Vector2(TILE, 0)
+				canvas.draw_line(a, b, INK, 7.0)
+				canvas.draw_line(a, b, Color("6b452f"), 4.5)
+				canvas.draw_line(a - Vector2(0, 1), b - Vector2(0, 1), Color("9b6946"), 1.0)
+				if x % 3 == 1:
+					canvas.draw_rect(Rect2(a + Vector2(17, -4), Vector2(5, 8)), Color("463626"))
+					canvas.draw_circle(a + Vector2(19, -2), 1.0, Color("a48a6b"))
 
 
 func _add_sprite(tex: Texture2D, pos: Vector2, target_size: Vector2, z_idx: int, rot := 0.0) -> Sprite2D:
@@ -366,14 +449,13 @@ func _add_sprite(tex: Texture2D, pos: Vector2, target_size: Vector2, z_idx: int,
 
 
 func _build_floor_stencils() -> void:
-	# Authentic Prison Architect 1 big faded uppercase floor room labels!
 	var stencils := [
-		{"text": "CELL", "pos": Vector2(3.5, 4.9), "size": 30},
-		{"text": "CELL", "pos": Vector2(9.5, 4.9), "size": 30},
-		{"text": "CELL", "pos": Vector2(15.5, 4.9), "size": 30},
-		{"text": "CELL", "pos": Vector2(21.5, 4.9), "size": 30},
-		{"text": "CELL", "pos": Vector2(27.5, 4.9), "size": 30},
-		{"text": "CELL", "pos": Vector2(33.5, 4.9), "size": 30},
+		{"text": "DORM   B", "pos": Vector2(48.5, 15.0), "size": 28},
+		{"text": "SHOP  >", "pos": Vector2(33.5, 23.0), "size": 28},
+		{"text": "COMMISSARY", "pos": Vector2(42.5, 25.0), "size": 30},
+		{"text": "GREENHOUSE", "pos": Vector2(54.5, 21.0), "size": 29},
+		{"text": "BOXING CLUB", "pos": Vector2(42.5, 39.0), "size": 30},
+		{"text": "QUARRY  04", "pos": Vector2(55.8, 39.0), "size": 27},
 		{"text": "WEST WING", "pos": Vector2(9.5, 10.5), "size": 36},
 		{"text": "EAST WING", "pos": Vector2(27.5, 10.5), "size": 36},
 		{"text": "YARD GYM", "pos": Vector2(11.0, 21.5), "size": 28},
@@ -391,7 +473,7 @@ func _build_floor_stencils() -> void:
 		var lbl := Label.new()
 		lbl.text = st["text"]
 		lbl.add_theme_font_size_override("font_size", int(st["size"]))
-		lbl.modulate = Color(0.14, 0.16, 0.18, 0.34)
+		lbl.modulate = Color("d4ad744d")
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		var center: Vector2 = st["pos"] * TILE
@@ -399,6 +481,26 @@ func _build_floor_stencils() -> void:
 		lbl.position = center - lbl.size * 0.5
 		lbl.z_index = 6
 		add_child(lbl)
+
+	var warnings := [
+		{"text": "DO NOT CROSS", "pos": Vector2(18.5, 17.5), "col": Color(0.95, 0.78, 0.28, 0.56)},
+		{"text": "GUARDS ONLY", "pos": Vector2(31.5, 29.5), "col": Color(0.95, 0.36, 0.30, 0.58)},
+		{"text": "RESTRICTED", "pos": Vector2(17.5, 38.5), "col": Color(0.95, 0.72, 0.28, 0.54)},
+		{"text": "RESTRICTED", "pos": Vector2(31.5, 38.5), "col": Color(0.95, 0.72, 0.28, 0.54)},
+		{"text": "STUDY DESK", "pos": Vector2(7.5, 38.5), "col": Color(0.42, 0.90, 0.80, 0.52)},
+		{"text": "NO ENTRY", "pos": Vector2(16.5, 49.5), "col": Color(0.95, 0.36, 0.30, 0.54)},
+	]
+	for w in warnings:
+		var wlbl := Label.new()
+		wlbl.text = w["text"]
+		wlbl.add_theme_font_size_override("font_size", 11)
+		wlbl.modulate = w["col"]
+		wlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		wlbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		wlbl.size = Vector2(140.0, 22.0)
+		wlbl.position = (w["pos"] as Vector2) * TILE - wlbl.size * 0.5
+		wlbl.z_index = 6
+		add_child(wlbl)
 
 
 func _build_exterior_props() -> void:
@@ -428,8 +530,13 @@ func _build_layout_props(doors_data: Dictionary) -> void:
 			var mark := line[x]
 			var center := Vector2(float(x) + 0.5, float(z) + 0.5) * TILE
 			var cell := (z + 1) * (map_w + 2) + x + 1
-			sight_grid[cell] = int(mark in "#XFU " or doors_data.has(mark))
+			sight_grid[cell] = int(mark in "#XFU " or (doors_data.has(mark) and doors_data[mark].access != "passage"))
 			match mark:
+				"=", "|":
+					var fence := _make_door_node(center, mark == "|", "fixed", TILE)
+					entities_layer.add_child(fence)
+					if mark == "=":
+						inmate_grilles.append(fence)
 				"X":
 					_add_sprite(assets.props["crate"], center, Vector2(TILE * 0.96, TILE * 0.96), 12)
 				"P":
@@ -449,11 +556,25 @@ func _build_layout_props(doors_data: Dictionary) -> void:
 				var door_id := str(def.id)
 				door_cells[door_id].append(cell)
 				var access := str(def.access)
-				if access != "passage":
-					var is_vertical: bool = (z > 0 and str(layout[z - 1])[x] == mark) or (z + 1 < map_h and str(layout[z + 1])[x] == mark)
-					var dnode := _make_door_node(center, is_vertical, access)
-					add_child(dnode)
-					door_nodes[door_id].append(dnode)
+				var vertical: bool = (z > 0 and str(layout[z - 1])[x] == mark) or (z + 1 < map_h and str(layout[z + 1])[x] == mark)
+				var above: String = str(layout[z - 1]) if z > 0 else ""
+				if (vertical and x < above.length() and above[x] == mark) or (not vertical and x > 0 and line[x - 1] == mark):
+					continue
+				var length := 1
+				if vertical:
+					while z + length < map_h:
+						var row: String = layout[z + length]
+						if x >= row.length() or row[x] != mark:
+							break
+						length += 1
+				else:
+					while x + length < line.length() and line[x + length] == mark:
+						length += 1
+				var axis := Vector2.DOWN if vertical else Vector2.RIGHT
+				var gate_center := center + axis * TILE * (length - 1) * 0.5
+				var door := _make_door_node(gate_center, vertical, access, TILE * length)
+				entities_layer.add_child(door)
+				door_nodes[door_id].append(door)
 
 
 func _build_furniture_run(x: int, z: int, width: int, mark: String) -> void:
@@ -461,11 +582,13 @@ func _build_furniture_run(x: int, z: int, width: int, mark: String) -> void:
 	var w := float(width) * TILE
 	match mark:
 		"O":
-			_add_sprite(assets.props["bed"], pos, Vector2(w * 0.96, TILE * 0.92), 11)
+			_add_sprite(assets.props["bed"], pos, Vector2(w * 0.95, TILE * 1.35), 11)
 		"T":
-			_add_sprite(assets.props["canteen_table"], pos, Vector2(w * 0.98, TILE * 1.12), 11)
+			var study_table := x > 0 and str(layout[z])[x - 1] == "b"
+			var table: Texture2D = assets.props["office_desk" if study_table else "canteen_table"]
+			_add_sprite(table, pos, Vector2(w * 0.98, TILE if study_table else TILE * 1.38), 11)
 		"K":
-			_add_sprite(assets.props["canteen_counter"], pos, Vector2(w * 0.98, TILE * 0.96), 11)
+			_add_sprite(assets.props["canteen_counter"], pos, Vector2(w * 0.98, TILE * 1.12), 11)
 		"L":
 			_add_sprite(assets.props["office_desk"], pos, Vector2(w * 0.96, TILE * 0.98), 11)
 		"F":
@@ -474,54 +597,139 @@ func _build_furniture_run(x: int, z: int, width: int, mark: String) -> void:
 			_add_sprite(assets.props["locker"], pos, Vector2(w * 0.96, TILE * 0.90), 11)
 
 
-func _make_door_node(center: Vector2, is_vertical: bool, access: String) -> Node2D:
-	var root := Node2D.new()
-	root.position = center
-	root.z_index = 16
-	var sz := Vector2(14.0, TILE * 0.98) if is_vertical else Vector2(TILE * 0.98, 14.0)
-	var col := Color("c7973c") if access == "manual" else (Color("b8443b") if access == "restricted" else Color("5c6b73"))
+func _make_door_node(center: Vector2, vertical: bool, access: String, span: float) -> Node2D:
+	var root := _DrawLayer.new()
+	root.position = center if vertical else center + Vector2(0, 17)
+	var axis := Vector2.DOWN if vertical else Vector2.RIGHT
+	var lift := Vector2(-13, -11) if vertical else Vector2(0, -38)
+	root.set_meta("slide", axis * span)
+	var from := -axis * span * 0.5
+	var to := -from
+	var fixed := access == "fixed"
+	var passage := access == "passage"
+	root.draw_cb = func(c: Node2D) -> void:
+		c.draw_line(from, to, Color("241b16"), 9.0)
+		c.draw_line(from - Vector2(0, 2), to - Vector2(0, 2), Color("8a755b"), 2.0)
+		if not fixed:
+			_draw_iron(c, from, from + lift, 7.0)
+			_draw_iron(c, to, to + lift, 7.0)
+			for i in range(5, int(span) - 5, 10):
+				var at := from + axis * i
+				c.draw_line(at + Vector2(-3, 3), at + Vector2(3, -3), Color("b8864780"), 2.0)
 
-	var leaf := ColorRect.new()
-	leaf.size = sz
-	leaf.position = -sz * 0.5
-	leaf.color = col
+	var leaf := _DrawLayer.new()
+	leaf.name = "Leaf"
+	leaf.visible = not passage
+	leaf.draw_cb = func(c: Node2D) -> void:
+		var left := from + axis * (0.0 if fixed else 4.0)
+		var right := to - axis * (0.0 if fixed else 4.0)
+		c.draw_colored_polygon(PackedVector2Array([left, right, right + lift, left + lift]), Color("1f17144f"))
+		for i in range(4, int(left.distance_to(right)), 8):
+			var base := left + axis * i
+			_draw_iron(c, base, base + lift, 4.2)
+		for height in [0.12, 0.54, 0.96]:
+			_draw_iron(c, left + lift * height, right + lift * height, 4.0)
+		if not fixed:
+			var latch := axis * (span * 0.30) + lift * 0.5
+			var plate := Rect2(latch - Vector2(4, 6), Vector2(8, 12))
+			c.draw_rect(plate, Color("61574b"))
+			c.draw_rect(plate, INK, false, 1.3)
+			var status := Color("bd6044") if access == "restricted" else Color("daab67")
+			c.draw_circle(latch, 1.8, status)
 	root.add_child(leaf)
-
-	# Crisp dark ink border around the door leaf
-	var border := _DrawLayer.new()
-	border.draw_cb = func(c: Node2D) -> void:
-		var r := Rect2(-sz * 0.5, sz)
-		c.draw_rect(r, INK, false, 2.5)
-		if access == "tutorial":
-			# Jail door bars
-			if is_vertical:
-				for i in 4:
-					var y := r.position.y + (float(i) + 0.5) * (r.size.y / 4.0)
-					c.draw_line(Vector2(r.position.x, y), Vector2(r.end.x, y), INK, 2.0)
-			else:
-				for i in 4:
-					var x := r.position.x + (float(i) + 0.5) * (r.size.x / 4.0)
-					c.draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), INK, 2.0)
-		elif access == "restricted":
-			c.draw_circle(Vector2.ZERO, 4.0, Color("ff5c52"))
-	root.add_child(border)
 	return root
 
 
-func _build_room_decor() -> void:
-	# 1. All 6 cells: Persian red rug, toilet+sink, desk+blue chair, shower drain grate!
-	for idx in 6:
-		var cx := 1 + idx * 6
-		var mid_x := float(cx) + 2.5
-		_add_sprite(assets.props["rug_red"], Vector2(mid_x, 3.65) * TILE, Vector2(TILE * 1.85, TILE * 1.32), 8)
-		_add_sprite(assets.props["toilet_sink"], Vector2(float(cx) + 4.45, 1.48) * TILE, Vector2(TILE * 0.88, TILE * 0.88), 10)
-		_add_sprite(assets.props["desk_chair"], Vector2(float(cx) + 0.72, 1.56) * TILE, Vector2(TILE * 1.15, TILE * 0.94), 10)
-		_add_sprite(assets.props["drain_grate"], Vector2(float(cx) + 4.48, 5.42) * TILE, Vector2(TILE * 0.76, TILE * 0.76), 8)
+func _draw_iron(canvas: Node2D, a: Vector2, b: Vector2, width: float) -> void:
+	canvas.draw_line(a, b, INK, width, true)
+	canvas.draw_line(a - Vector2(1, 0), b - Vector2(1, 0), Color("746657"), 1.0, true)
 
-	# 2. Corridor & threshold floor grates (classic Prison Architect hallway look!)
+
+func _draw_annex(c: Node2D) -> void:
+	# Quarry tramway with sleepers and worn rail edges.
+	c.draw_rect(Rect2(49 * TILE, 30 * TILE, 11 * TILE, 16 * TILE), Color("281b18a8"))
+	for i in 32:
+		var at := Vector2(53.8, 30.25 + i * 0.5) * TILE
+		c.draw_rect(Rect2(at - Vector2(35, 6), Vector2(70, 13)), INK)
+		c.draw_rect(Rect2(at - Vector2(34, 5), Vector2(68, 9)), Color("724a30"))
+	for sign_x in [-1, 1]:
+		var start := Vector2(53.8 * TILE + sign_x * 22, 30 * TILE)
+		c.draw_line(start, start + Vector2.DOWN * TILE * 16, INK, 8)
+		c.draw_line(start, start + Vector2.DOWN * TILE * 16, Color("97846a"), 4)
+	# Faceted stone along the excavated walls.
+	for i in 102:
+		var z := 30.4 + (i % 51) * 0.30
+		var x := 49.25 if i < 51 else 59.72
+		if i < 51 and z > 35.6 and z < 38.2:
+			continue
+		var p := Vector2(x, z) * TILE + Vector2(sin(i * 7.2) * 12, 0)
+		var radius := 14.0 + 7 * cos(i * 2.4)
+		var poly := PackedVector2Array()
+		for j in 6:
+			poly.append(p + Vector2.from_angle(j * PI / 3 + i) * radius)
+		c.draw_colored_polygon(poly, Color("57463c").lightened(0.06 * (i % 3)))
+		c.draw_colored_polygon(PackedVector2Array([poly[0], poly[1], poly[2], p]), Color("a17d55"))
+		poly.append(poly[0])
+		c.draw_polyline(poly, INK, 2, true)
+	var ring := Rect2(39 * TILE, 33 * TILE, 7 * TILE, 7 * TILE)
+	c.draw_rect(ring, Color("432e27"))
+	c.draw_rect(ring.grow(-7), Color("805244"))
+	c.draw_rect(ring.grow(-19), Color("dbab7a"), false, 4)
+	c.draw_arc(ring.get_center(), 92, 0, TAU, 64, Color("c69462"), 3, true)
+	for x in [39, 46]:
+		for z in [33, 40]:
+			c.draw_circle(Vector2(x, z) * TILE, 12, INK)
+			c.draw_circle(Vector2(x, z) * TILE, 9, Color("a63820") if x == 39 else Color("4a7582"))
+	for x in [51, 57]:
+		for z in [21, 24]:
+			var bed := Rect2(x * TILE, z * TILE, 2 * TILE, 1.4 * TILE)
+			c.draw_rect(bed.grow(4), Color("805536"))
+			c.draw_rect(bed, Color("422b1f"))
+			for j in 6:
+				var p := bed.position + Vector2(16 + j % 3 * 32, 18 + j / 3 * 32)
+				c.draw_circle(p, 12, INK)
+				for k in 5:
+					c.draw_circle(p + Vector2.from_angle(k * 1.257) * 7, 6, Color("688442"))
+				c.draw_circle(p, 6, Color("b4bb57"))
+
+
+func _build_room_decor() -> void:
+	var annex := _DrawLayer.new()
+	annex.draw_cb = _draw_annex
+	annex.z_index = 3
+	add_child(annex)
+	# The cell identifiers and fixtures follow the actual gate locations.
+	var cell_number := 0
+	for z in map_h:
+		var row: String = layout[z]
+		for x in row.length():
+			if row[x] not in "n=s":
+				continue
+			cell_number += 1
+			var gate := Vector2(x + 0.5, z + 0.5)
+			_add_sprite(assets.props["toilet_sink"], (gate + Vector2(1.65, -4.85)) * TILE, Vector2(40, 50), 10)
+			_add_sprite(assets.props["desk_chair"], (gate + Vector2(-1.60, -4.85)) * TILE, Vector2(45, 37), 10)
+			_add_sprite(assets.props["drain_grate"], (gate + Vector2(1.58, -1.05)) * TILE, Vector2(28, 27), 8)
+			var id_plate := Label.new()
+			id_plate.text = "A-%02d" % cell_number
+			id_plate.position = (gate + Vector2(0.66, -0.26)) * TILE
+			id_plate.add_theme_font_size_override("font_size", 13)
+			id_plate.add_theme_color_override("font_color", Color("e1c49b"))
+			id_plate.add_theme_color_override("font_outline_color", INK)
+			id_plate.add_theme_constant_override("outline_size", 4)
+			id_plate.z_index = 18
+			add_child(id_plate)
+			_register_cage_lamp((gate + Vector2(-1.00, 0.15)) * TILE)
+			light_sources.append({
+				"pos": (gate + Vector2(-1.00, 0.86)) * TILE, "radius": 174.0,
+				"col": Color("ffac51"), "power": 0.56, "emergency": false,
+				"seed": float(cell_number), "poly": PackedVector2Array(),
+			})
+			_register_cage_lamp((gate + Vector2(0, -5.76)) * TILE)
+
 	for gp in [
-		Vector2(3.5, 6.5), Vector2(33.5, 6.5), Vector2(15.5, 14.5), Vector2(20.5, 14.5),
-		Vector2(17.5, 17.5), Vector2(5.5, 15.5), Vector2(31.5, 15.5),
+		Vector2(5.5, 11.6), Vector2(11.5, 11.6), Vector2(25.5, 11.6), Vector2(31.5, 11.6),
+		Vector2(5.5, 15.5), Vector2(31.5, 15.5),
 	]:
 		_add_sprite(assets.props["drain_grate"], gp * TILE, Vector2(TILE * 0.76, TILE * 0.76), 8)
 
@@ -535,12 +743,8 @@ func _build_room_decor() -> void:
 	_add_sprite(assets.props["water_cooler"], Vector2(25.4, 34.5) * TILE, Vector2(TILE * 0.78, TILE * 0.78), 11)
 	_add_sprite(assets.props["vending"], Vector2(11.5, 36.5) * TILE, Vector2(TILE * 0.86, TILE * 1.05), 11)
 
-	# Canteen rugs near serving counter & Director's Office ornate rug
-	for rx in [16.0, 18.5, 21.0]:
-		_add_sprite(assets.props["rug_red"], Vector2(rx, 37.3) * TILE, Vector2(TILE * 1.35, TILE * 0.96), 8)
 	_add_sprite(assets.props["rug_red"], Vector2(5.5, 45.5) * TILE, Vector2(TILE * 3.8, TILE * 2.4), 8)
 
-	# Iconic Prison Architect Power Station in Maintenance / Utilities!
 	_add_sprite(assets.props["power_gen"], Vector2(19.5, 47.5) * TILE, Vector2(TILE * 2.4, TILE * 2.4), 10)
 
 	# Potted plants across Courtyard, Canteen, Library, Director, and Security
@@ -571,35 +775,223 @@ func _build_points() -> void:
 
 
 func _build_ceiling_lights() -> void:
-	# Authentic Prison Architect 1 overhead ceiling bulbs with soft additive warm pools!
-	var light_mat := CanvasItemMaterial.new()
-	light_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	var spots := [
-		Vector2(3.5, 3.5), Vector2(9.5, 3.5), Vector2(15.5, 3.5),
-		Vector2(21.5, 3.5), Vector2(27.5, 3.5), Vector2(33.5, 3.5),
-		Vector2(6.5, 10.5), Vector2(13.5, 10.5), Vector2(23.5, 10.5), Vector2(30.5, 10.5),
-		Vector2(10.5, 15.5), Vector2(18.5, 15.5), Vector2(26.5, 15.5),
-		Vector2(5.5, 34.5), Vector2(15.5, 33.5), Vector2(21.5, 33.5), Vector2(31.5, 34.5),
-		Vector2(5.5, 45.5), Vector2(18.5, 45.5), Vector2(31.5, 45.5),
-		Vector2(10.5, 52.5), Vector2(26.5, 52.5), Vector2(23.0, 66.5),
+	# Raytraced (DDA-occluded) prison lights: warm interior lamps, cool security bulbs,
+	# flickering utility lamps, coastal floodlights, and red blackout emergency beacons!
+	var specs := [
+		# 6 Cells (warm tungsten bulbs clipped tightly to cell walls & closed cell doors!)
+		{"pos": Vector2(3.5, 1.32), "radius": 4.0, "col": Color(1.0, 0.88, 0.62), "power": 0.36, "emergency": false},
+		{"pos": Vector2(9.5, 1.32), "radius": 4.0, "col": Color(1.0, 0.88, 0.62), "power": 0.34, "emergency": false},
+		{"pos": Vector2(15.5, 1.32), "radius": 4.0, "col": Color(1.0, 0.88, 0.62), "power": 0.34, "emergency": false},
+		{"pos": Vector2(21.5, 1.32), "radius": 4.0, "col": Color(1.0, 0.88, 0.62), "power": 0.34, "emergency": false},
+		{"pos": Vector2(27.5, 1.32), "radius": 4.0, "col": Color(1.0, 0.88, 0.62), "power": 0.34, "emergency": false},
+		{"pos": Vector2(33.5, 1.32), "radius": 4.0, "col": Color(1.0, 0.88, 0.62), "power": 0.36, "emergency": false},
+		# Lower corridor
+		{"pos": Vector2(10.5, 15.5), "radius": 5.2, "col": Color(0.95, 0.95, 0.82), "power": 0.30, "emergency": false},
+		{"pos": Vector2(18.5, 15.5), "radius": 5.5, "col": Color(0.95, 0.95, 0.82), "power": 0.34, "emergency": true},
+		{"pos": Vector2(26.5, 15.5), "radius": 5.2, "col": Color(0.95, 0.95, 0.82), "power": 0.30, "emergency": false},
+		# Courtyard floodlights (cast dramatic shadows behind crate stacks!)
+		{"pos": Vector2(10.5, 22.5), "radius": 6.8, "col": Color(1.0, 0.94, 0.78), "power": 0.28, "emergency": false},
+		{"pos": Vector2(26.5, 22.5), "radius": 6.8, "col": Color(1.0, 0.94, 0.78), "power": 0.28, "emergency": false},
+		# Library (cozy amber lamps), Canteen, Security (crisp cool-white + red emergency)
+		{"pos": Vector2(5.5, 34.5), "radius": 5.6, "col": Color(1.0, 0.84, 0.54), "power": 0.36, "emergency": false},
+		{"pos": Vector2(15.5, 33.5), "radius": 6.0, "col": Color(1.0, 0.94, 0.78), "power": 0.34, "emergency": false},
+		{"pos": Vector2(21.5, 33.5), "radius": 6.0, "col": Color(1.0, 0.94, 0.78), "power": 0.34, "emergency": false},
+		{"pos": Vector2(31.5, 34.5), "radius": 5.8, "col": Color(0.76, 0.92, 1.0), "power": 0.36, "emergency": true},
+		# Director, Utilities (flickering industrial), Storage, Perimeter, Dock
+		{"pos": Vector2(5.5, 45.5), "radius": 5.4, "col": Color(1.0, 0.82, 0.50), "power": 0.36, "emergency": false},
+		{"pos": Vector2(18.5, 45.5), "radius": 6.0, "col": Color(0.84, 0.96, 0.88), "power": 0.34, "emergency": true},
+		{"pos": Vector2(31.5, 45.5), "radius": 5.6, "col": Color(1.0, 0.90, 0.68), "power": 0.32, "emergency": false},
+		{"pos": Vector2(10.5, 52.5), "radius": 6.0, "col": Color(1.0, 0.94, 0.74), "power": 0.30, "emergency": false},
+		{"pos": Vector2(26.5, 52.5), "radius": 6.0, "col": Color(1.0, 0.94, 0.74), "power": 0.30, "emergency": false},
+		{"pos": Vector2(23.0, 65.5), "radius": 6.2, "col": Color(1.0, 0.88, 0.58), "power": 0.36, "emergency": false},
 	]
-	for p in spots:
-		var glow := Sprite2D.new()
-		glow.texture = assets.light_glow
-		glow.material = light_mat
-		glow.position = p * TILE
-		glow.scale = Vector2(2.6, 2.6)
-		glow.z_index = 25
-		add_child(glow)
-		ceiling_lights.append(glow)
-		# Tiny Prison Architect ceiling bulb dot
-		var bulb := ColorRect.new()
-		bulb.size = Vector2(6.0, 6.0)
-		bulb.position = p * TILE - Vector2(3.0, 3.0)
-		bulb.color = Color(1.0, 0.94, 0.65, 0.72)
-		bulb.z_index = 26
-		add_child(bulb)
-		ceiling_lights.append(bulb)
+	for point in [Vector2(41, 10.6), Vector2(54, 10.6), Vector2(42.5, 20.1), Vector2(54.5, 20.2), Vector2(42.5, 33.2),
+			Vector2(56.5, 34.2), Vector2(51.5, 38.3), Vector2(54.5, 43.1)]:
+		_register_cage_lamp(point * TILE)
+		specs.append({"pos": point, "radius": 4.8, "col": Color("ffbf76"), "power": 0.41, "emergency": false})
+	for idx in specs.size():
+		var sp: Dictionary = specs[idx]
+		var world_p: Vector2 = (sp["pos"] as Vector2) * TILE
+		light_sources.append({
+			"pos": world_p,
+			"radius": float(sp["radius"]) * TILE,
+			"col": sp["col"],
+			"power": float(sp["power"]),
+			"emergency": bool(sp["emergency"]),
+			"seed": float(idx) * 2.17,
+			"poly": PackedVector2Array(),
+		})
+	light_cache_dirty = true
+
+
+func _register_cage_lamp(pos: Vector2) -> void:
+	var base := _add_sprite(assets.props["cage_lamp"], pos, Vector2(36, 29), 23)
+	var halo := Sprite2D.new()
+	halo.texture = assets.light_glow
+	halo.material = ray_light_mat
+	halo.position.y = 5.0 / base.scale.y
+	halo.scale = Vector2(1.6, 1.7)
+	base.add_child(halo)
+	ceiling_lights.append(halo)
+
+
+func _rebuild_light_polygons() -> void:
+	light_cache_dirty = false
+	var rays := 28
+	for ls in light_sources:
+		var origin: Vector2 = ls["pos"]
+		var reach: float = float(ls["radius"])
+		var pts := PackedVector2Array()
+		pts.resize(rays)
+		for i in rays:
+			var ang := TAU * float(i) / float(rays)
+			pts[i] = _sight_ray(origin, Vector2.from_angle(ang), reach)
+		ls["poly"] = pts
+
+
+func _draw_ray_fan(canvas: Node2D, center: Vector2, ring: PackedVector2Array, reach: float, col: Color, center_alpha: float) -> void:
+	# Batched soft radial fan: only 1 draw call per wedge with low warm amber alpha (zero white blowout!)
+	var n := ring.size()
+	if n < 3 or center_alpha <= 0.004:
+		return
+	var c_col := Color(col.r, col.g, col.b, center_alpha)
+	for i in n:
+		var a := ring[i]
+		var b := ring[(i + 1) % n]
+		if a.distance_squared_to(b) < 1.0 or center.distance_squared_to(a) < 1.0 or center.distance_squared_to(b) < 1.0:
+			continue
+		var fa := clampf(1.0 - center.distance_to(a) / reach, 0.0, 1.0)
+		var fb := clampf(1.0 - center.distance_to(b) / reach, 0.0, 1.0)
+		var ca := Color(col.r, col.g, col.b, center_alpha * fa * fa * 0.40)
+		var cb := Color(col.r, col.g, col.b, center_alpha * fb * fb * 0.40)
+		canvas.draw_polygon(PackedVector2Array([center, a, b]), PackedColorArray([c_col, ca, cb]))
+
+
+func _draw_raytraced_lights(canvas: Node2D) -> void:
+	# Warm moody amber pools (never clipping floor to white!)
+	var phase_boost := 0.85 if target_phase == "lockdown" else (0.72 if target_phase == "meal_time" else 0.72)
+	for ls in light_sources:
+		var origin: Vector2 = ls["pos"]
+		var reach: float = float(ls["radius"]) * 0.85
+		var ring: PackedVector2Array = ls["poly"]
+		if ring.size() < 3:
+			continue
+		if blackout_active:
+			if not bool(ls["emergency"]):
+				continue
+			var pulse := 0.55 + 0.45 * sin(anim_time * 4.5 + float(ls["seed"]))
+			_draw_ray_fan(canvas, origin, ring, reach, Color(0.95, 0.24, 0.16), 0.26 * pulse)
+		else:
+			var warm: Color = (ls["col"] as Color).lerp(Color(1.0, 0.58, 0.22), 0.70)
+			_draw_ray_fan(canvas, origin, ring, reach, warm, clampf(float(ls["power"]) * phase_boost, 0.0, 0.36))
+
+
+func _draw_ray_beam(canvas: Node2D, origin: Vector2, dir: Vector2, reach: float, fov: float, rays: int, col: Color, alpha: float) -> void:
+	if dir.is_zero_approx() or reach <= 0.0 or alpha <= 0.005:
+		return
+	var start_ang := dir.angle() - fov * 0.5
+	var hits := PackedVector2Array()
+	hits.resize(rays)
+	for i in rays:
+		var ray := Vector2.from_angle(start_ang + fov * float(i) / float(rays - 1))
+		hits[i] = _sight_ray(origin, ray, reach)
+	var c0 := Color(col.r, col.g, col.b, alpha)
+	for i in rays - 1:
+		var a := hits[i]
+		var b := hits[i + 1]
+		if a.distance_squared_to(b) < 1.0 or origin.distance_squared_to(a) < 1.0 or origin.distance_squared_to(b) < 1.0:
+			continue
+		var edge_fade := sin(PI * (float(i) + 0.5) / float(rays - 1))
+		var da := clampf(1.0 - origin.distance_to(a) / reach, 0.0, 1.0)
+		var db := clampf(1.0 - origin.distance_to(b) / reach, 0.0, 1.0)
+		var ca := Color(col.r, col.g, col.b, alpha * da * 0.30 * edge_fade)
+		var cb := Color(col.r, col.g, col.b, alpha * db * 0.30 * edge_fade)
+		canvas.draw_polygon(PackedVector2Array([origin, a, b]), PackedColorArray([c0, ca, cb]))
+
+
+func _draw_dynamic_ray_lights(canvas: Node2D) -> void:
+	if dynamic_state.is_empty():
+		return
+	# 1. Soft personal lantern halo ONLY during Blackout (no blinding white blob in daylight!)
+	if blackout_active and dynamic_state.has("position"):
+		var role := str(dynamic_state.get("role", ""))
+		var ppos := _player_position(role, dynamic_state.position)
+		var p_reach := 4.0 * TILE
+		var pring := PackedVector2Array()
+		pring.resize(24)
+		for i in 24:
+			pring[i] = _sight_ray(ppos, Vector2.from_angle(TAU * float(i) / 24.0), p_reach)
+		_draw_ray_fan(canvas, ppos, pring, p_reach, Color(1.0, 0.78, 0.44), 0.24)
+
+	# 2. Lightweight Raytraced Guard Flashlights (warm amber, clipped by walls)
+	var guards: Dictionary = dynamic_state.get("guards", {})
+	for gid in guards:
+		var g: Dictionary = guards[gid]
+		var center := _guard_position(gid, g)
+		var dir := Vector2(float(g.dir[0]), float(g.dir[1])).normalized()
+		var flash := bool(g.get("flashlight", false)) or target_phase == "lockdown"
+		if not flash:
+			continue
+		var reach := float(g.get("vision_range", 6.0)) * TILE
+		var fov := deg_to_rad(float(g.get("fov_deg", 82.0)))
+		var gcol := Color(1.0, 0.56, 0.32) if str(g.get("state", "patrol")) in ["investigating", "frisking"] else Color(1.0, 0.84, 0.48)
+		_draw_ray_beam(canvas, center, dir, reach, fov, 20, gcol, 0.30)
+
+	# 3. Raytraced Coastal Watchtower Spotlight only
+	for cam: Dictionary in dynamic_state.get("cameras", []):
+		if not bool(cam.get("powered", true)) or str(cam.get("kind", "cctv")) != "spotlight":
+			continue
+		var cpos := world_position(cam.pos)
+		var cdir := Vector2(float(cam.dir[0]), float(cam.dir[1])).normalized()
+		var reach := float(cam.get("range", 7.0)) * TILE
+		var fov := deg_to_rad(float(cam.get("fov_deg", 50.0)))
+		var alert := float(cam.get("alert", 0.0))
+		var scol := Color(1.0, 0.38, 0.28) if alert > 0.3 else Color(1.0, 0.86, 0.54)
+		_draw_ray_beam(canvas, cpos, cdir, reach, fov, 20, scol, 0.32)
+
+
+func _draw_static_shadows(canvas: Node2D) -> void:
+	# Baked ONCE on build() — crisp directional prison shadows at zero per-frame CPU cost!
+	var scol := Color(0.03, 0.035, 0.045, 0.26)
+	var sv := Vector2(10.0, 12.0)
+	for z in map_h:
+		var line := str(layout[z])
+		for x in line.length():
+			var mark := line[x]
+			if mark == "#":
+				var r := Rect2(float(x) * TILE, float(z) * TILE, TILE, TILE)
+				if not _is_wall(x + 1, z):
+					canvas.draw_colored_polygon(PackedVector2Array([
+						Vector2(r.end.x, r.position.y),
+						Vector2(r.end.x + sv.x, r.position.y + sv.y),
+						Vector2(r.end.x + sv.x, r.end.y + sv.y),
+						Vector2(r.end.x, r.end.y),
+					]), scol)
+				if not _is_wall(x, z + 1):
+					canvas.draw_colored_polygon(PackedVector2Array([
+						Vector2(r.position.x, r.end.y),
+						Vector2(r.end.x, r.end.y),
+						Vector2(r.end.x + sv.x, r.end.y + sv.y),
+						Vector2(r.position.x + sv.x, r.end.y + sv.y),
+					]), scol)
+			elif mark in "XFUOTKL":
+				var r := Rect2(float(x) * TILE + 4.0, float(z) * TILE + 4.0, TILE - 8.0, TILE - 8.0)
+				canvas.draw_rect(Rect2(r.position + sv * 0.58, r.size), Color(0.03, 0.035, 0.045, 0.22))
+
+
+func _draw_character_shadows(canvas: Node2D) -> void:
+	# Lightweight character ground shadows only (~20 circles total)
+	var csh := Color(0.02, 0.025, 0.035, shadow_alpha * 0.85)
+	var offset := shadow_vec * 0.45
+	for pnode: Node2D in player_nodes.values():
+		if is_instance_valid(pnode) and pnode.visible:
+			canvas.draw_circle(pnode.position + Vector2.ZERO + offset, 13.0, csh)
+	for gnode: Node2D in guard_nodes.values():
+		if is_instance_valid(gnode) and gnode.visible:
+			canvas.draw_circle(gnode.position + Vector2.ZERO + offset, 14.0, csh)
+	for nnode: Node2D in npc_nodes.values():
+		if is_instance_valid(nnode) and nnode.visible:
+			canvas.draw_circle(nnode.position + Vector2.ZERO + offset, 12.0, csh)
 
 
 func update_props(open_doors: Array, panel: String) -> void:
@@ -611,8 +1003,21 @@ func update_props(open_doors: Array, panel: String) -> void:
 				sight_grid[cell] = int(not is_open)
 			for node_var in door_nodes[door_id]:
 				var node: Node2D = node_var
-				node.visible = not is_open
+				var leaf: Node2D = node.get_node("Leaf")
+				if leaf.visible == is_open:
+					leaf.visible = not is_open
+					# Slide a separate visual copy so collision and visibility update immediately.
+					if is_open:
+						var slide := _DrawLayer.new()
+						slide.draw_cb = leaf.draw_cb
+						node.add_child(slide)
+						slide.show()
+						var tween := slide.create_tween().set_parallel()
+						tween.tween_property(slide, "position", node.get_meta("slide"), 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+						tween.tween_property(slide, "modulate:a", 0.0, 0.26)
+						tween.chain().tween_callback(slide.queue_free)
 		previous_doors = open_doors.duplicate()
+		light_cache_dirty = true
 		cone_layer.queue_redraw()
 	if panel != previous_panel and panel_sprite:
 		var key := "panel_" + panel
@@ -621,12 +1026,11 @@ func update_props(open_doors: Array, panel: String) -> void:
 		previous_panel = panel
 
 
-# --- Prison Architect 1 Animated 2D Characters ---
 
 func _style_tag(label: Label, font_size: int) -> void:
 	label.material = unshaded
 	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_outline_color", Color("0d141c"))
+	label.add_theme_color_override("font_outline_color", INK)
 	label.add_theme_constant_override("outline_size", 4)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -644,32 +1048,17 @@ func make_character(kind: String) -> Node2D:
 	shadow.name = "Shadow"
 	shadow.texture = assets.char_shadow
 	shadow.scale = Vector2(0.56, 0.56)
-	shadow.position.y = 19.0
+	shadow.position = Vector2(2.0, 3.0)
 	root.add_child(shadow)
 
 	var body := Sprite2D.new()
 	body.name = "Body"
 	var charset: Dictionary = assets.characters.get(kind, assets.characters["Prisoner"])
-	body.texture = charset["front"]
-	body.scale = Vector2(0.56, 0.56)
+	body.texture = charset["front"][0]
+	body.offset.y = -72.0
+	body.scale = Vector2(0.41, 0.41)
 	body.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	root.add_child(body)
-
-	# Iconic Prison Architect floating animated hands!
-	var hand_tex: Texture2D = assets.characters["hand_light"] if kind in ["Navigator", "Guard"] else assets.characters["hand_med"]
-	var left_hand := Sprite2D.new()
-	left_hand.name = "LeftHand"
-	left_hand.texture = hand_tex
-	left_hand.scale = Vector2(0.54, 0.54)
-	left_hand.position = Vector2(-14.5, 4.0)
-	root.add_child(left_hand)
-
-	var right_hand := Sprite2D.new()
-	right_hand.name = "RightHand"
-	right_hand.texture = hand_tex
-	right_hand.scale = Vector2(0.54, 0.54)
-	right_hand.position = Vector2(14.5, 4.0)
-	root.add_child(right_hand)
 
 	if kind == "Guard":
 		var torch := Sprite2D.new()
@@ -686,19 +1075,18 @@ func make_character(kind: String) -> Node2D:
 	cargo.name = "Cargo"
 	cargo.texture = assets.characters["timber_carry"]
 	cargo.scale = Vector2(0.58, 0.58)
-	cargo.position = Vector2(0.0, 9.0)
+	cargo.position = Vector2(0.0, -20.0)
 	cargo.hide()
 	root.add_child(cargo)
 
-	# Subtle role/status pill tag below feet (classic Prison Architect "Stationed" pill!)
 	if kind in ["Navigator", "Smuggler", "Guard"]:
 		var tag_bg := ColorRect.new()
 		tag_bg.name = "TagBg"
-		tag_bg.color = Color(0.08, 0.11, 0.14, 0.78)
+		tag_bg.color = Color("211914de")
 		tag_bg.material = unshaded
 		tag_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tag_bg.size = Vector2(72.0 if kind == "Guard" else 52.0, 18.0)
-		tag_bg.position = Vector2(-tag_bg.size.x * 0.5, 23.0)
+		tag_bg.position = Vector2(-tag_bg.size.x * 0.5, 8.0)
 		tag_bg.z_index = 7
 		root.add_child(tag_bg)
 
@@ -736,8 +1124,6 @@ func animate_character(
 
 	var kind := str(node.get_meta("kind", "Prisoner"))
 	var body: Sprite2D = node.get_node("Body")
-	var lh: Sprite2D = node.get_node("LeftHand")
-	var rh: Sprite2D = node.get_node("RightHand")
 	var cargo: Sprite2D = node.get_node("Cargo")
 	var last := str(node.get_meta("last_facing", "front"))
 	var facing := last
@@ -749,52 +1135,34 @@ func animate_character(
 		else:
 			facing = "back" if dir.y < 0.0 else "front"
 		body.flip_h = facing == "side" and dir.x < 0.0
-	if facing != last:
-		node.set_meta("last_facing", facing)
-		var charset: Dictionary = assets.characters.get(kind, assets.characters["Prisoner"])
-		body.texture = charset[facing]
-		# Shadow stays first. The body covers both hands only when facing away.
-		node.move_child(body, 3 if facing == "back" else 1)
-
-	var swing := 0.0
+	node.set_meta("last_facing", facing)
+	var charset: Dictionary = assets.characters.get(kind, assets.characters["Prisoner"])
+	var poses: Array = charset[facing]
+	var phase := float(node.get_meta("walk_phase"))
+	var frame := 0
 	if moving:
-		var phase := float(node.get_meta("walk_phase")) + delta * (9.5 if is_crouched else 13.5)
+		var cycle_length := 64.0 if is_crouched or is_heavy else 78.0
+		phase = fposmod(phase + step.length() / cycle_length, 1.0)
 		node.set_meta("walk_phase", phase)
-		swing = sin(phase)
-		body.rotation = swing * 0.08
-	else:
-		body.rotation = 0.0 if snapped else lerpf(body.rotation, 0.0, clampf(delta * 12.0, 0.0, 1.0))
-	body.scale = Vector2(0.56, 0.48 if is_crouched else 0.56)
-	body.position.y = (3.5 if is_crouched else 0.0) - absf(swing) * 3.0
+		frame = 1 + int(phase * (poses.size() - 1))
+	body.texture = poses[frame]
+	body.scale = Vector2(0.41, 0.34 if is_crouched else 0.41)
+	body.position.y = 0.0 if moving else sin(anim_time * 2.6 + node.position.x) * 0.6
+	cargo.position.y = -20.0 - (1.6 * absf(sin(phase * TAU)) if moving else 0.0)
 	if node.get_meta("npc_state", "") == "working_out":
 		body.position.y = -absf(sin(anim_time * 5.0 + node.position.x)) * 4.0
-	body.modulate = Color(0.84, 0.90, 0.96, 0.94) if is_crouched else Color.WHITE
-
 	cargo.visible = is_heavy
-	lh.visible = facing != "side"
-	var side_sign := -1.0 if body.flip_h else 1.0
-	if facing == "side":
-		rh.position = Vector2(side_sign * (5.0 + swing * 3.0), 8.5 if is_heavy else 4.0)
-	else:
-		var reach := 12.5 if facing == "back" else 14.5
-		lh.position = Vector2(-reach, 8.5 if is_heavy else 4.0 + swing * 3.0)
-		rh.position = Vector2(reach, 8.5 if is_heavy else 4.0 - swing * 3.0)
 	if kind == "Guard":
-		if node.get_meta("radioing", false):
-			if facing == "side":
-				rh.position = Vector2(side_sign * 7.0, -5.0)
-			else:
-				lh.position = Vector2(-11.0, -6.0)
 		var torch: Sprite2D = node.get_node("Torch")
 		torch.visible = node.get_meta("flashlight", false)
-		torch.position = rh.position + body.position
+		torch.position = Vector2(-13.0 if body.flip_h else 13.0, -24.0) + body.position
 		torch.rotation = dir.angle()
-	lh.position += body.position
-	rh.position += body.position
 
 
 func update_dynamic(next: Dictionary) -> void:
 	dynamic_state = next
+	for grille in inmate_grilles:
+		grille.visible = not next.get("doors_override", false)
 	if overlay_layer:
 		cone_layer.queue_redraw()
 		overlay_layer.queue_redraw()
@@ -819,6 +1187,7 @@ func update_dynamic(next: Dictionary) -> void:
 		blackout_active = false
 		for cl in ceiling_lights:
 			cl.visible = true
+			cl.get_parent().self_modulate = Color.WHITE
 		if tunnel_entry_node:
 			tunnel_entry_node.hide()
 		if tunnel_exit_node:
@@ -835,6 +1204,7 @@ func update_dynamic(next: Dictionary) -> void:
 	blackout_active = bool(power.get("blackout", false))
 	for cl in ceiling_lights:
 		cl.visible = not blackout_active
+		cl.get_parent().self_modulate = Color("695b4e") if blackout_active else Color.WHITE
 
 	# Update Guards
 	var guards: Dictionary = next.get("guards", {})
@@ -852,7 +1222,7 @@ func update_dynamic(next: Dictionary) -> void:
 			alert.name = "Alert"
 			_style_tag(alert, 18)
 			alert.size = Vector2(90.0, 28.0)
-			alert.position = Vector2(-45.0, -61.0)
+			alert.position = Vector2(-45.0, -93.0)
 			alert.z_index = 7
 			created_g.add_child(alert)
 			guard_nodes[gid] = created_g
@@ -877,6 +1247,10 @@ func update_dynamic(next: Dictionary) -> void:
 			alert_lbl.modulate = Color("5ef0ff")
 			tag_lbl.text = "Calling..."
 			tag_lbl.modulate = Color("5ef0ff")
+		elif state == "escort":
+			alert_lbl.text = ""
+			tag_lbl.text = "Escort"
+			tag_lbl.modulate = Color("ffc272")
 		elif state == "curious":
 			alert_lbl.text = "?"
 			alert_lbl.modulate = Color("ffcf4d")
@@ -907,15 +1281,19 @@ func update_dynamic(next: Dictionary) -> void:
 		if not item_nodes.has(iid):
 			var holder := Node2D.new()
 			holder.z_index = 19
-			var sp := Sprite2D.new()
 			var cat := str(item.get("category", "discreet"))
-			sp.texture = assets.items.get(iid, assets.items.get(cat, assets.items["discreet"]))
+			var marker := _DrawLayer.new()
+			marker.draw_cb = func(c: Node2D) -> void:
+				c.draw_circle(Vector2.ZERO, 15.0, Color("241b16cb"), true, -1.0, true)
+				c.draw_arc(Vector2.ZERO, 14.0, 0.0, TAU, 30, Color("d0ab71"), 1.3, true)
+			holder.add_child(marker)
+			var sp := Sprite2D.new()
+			sp.texture = assets.items.get(item.get("item_id", iid), assets.items.get(cat, assets.items["discreet"]))
 			sp.scale = Vector2(0.76, 0.76)
 			holder.add_child(sp)
 			var ilbl := Label.new()
 			ilbl.text = str(item.get("name", iid))
-			ilbl.add_theme_font_size_override("font_size", 11)
-			ilbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_style_tag(ilbl, 11)
 			ilbl.modulate = Color("8ef0c8") if cat == "concealable" else (Color("ffe082") if cat == "discreet" else Color("ff9e6b"))
 			ilbl.size = Vector2(120.0, 18.0)
 			ilbl.position = Vector2(-60.0, 18.0)
@@ -942,7 +1320,7 @@ func update_dynamic(next: Dictionary) -> void:
 			dholder.z_index = 13
 			var sp := Sprite2D.new()
 			sp.name = "Icon"
-			sp.texture = assets.items["distractor"]
+			sp.texture = assets.props.get(did, assets.items["distractor"])
 			sp.scale = Vector2(0.92, 0.92)
 			dholder.add_child(sp)
 			var dlbl := Label.new()
@@ -1060,13 +1438,15 @@ func _update_npc_nodes(npcs: Array) -> void:
 		seen[nid] = true
 		if not npc_nodes.has(nid):
 			var kind := _npc_kind_for(str(npc.get("archetype", "inmate")))
+			if kind == "Prisoner":
+				kind = ["Prisoner", "InmateGray", "InmateCrop"][posmod(hash(nid), 3)]
 			var created := make_character(kind)
 			var ntag := Label.new()
 			ntag.name = "NpcTag"
 			created.add_child(ntag)
 			_style_tag(ntag, 10)
 			ntag.size = Vector2(128.0, 16.0)
-			ntag.position = Vector2(-64.0, -40.0)
+			ntag.position = Vector2(-64.0, -78.0)
 			ntag.z_index = 7
 			npc_nodes[nid] = created
 		var nnode: Node2D = npc_nodes[nid]
@@ -1117,12 +1497,12 @@ func _make_speech_bubble() -> PanelContainer:
 	bubble.material = unshaded
 	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("121b22ee")
-	style.border_color = Color("86c5b6")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(5)
-	style.content_margin_left = 9
-	style.content_margin_right = 9
+	style.bg_color = Color("e8edf2f5")
+	style.border_color = Color("141c24")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(7)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
 	style.content_margin_top = 5
 	style.content_margin_bottom = 5
 	bubble.add_theme_stylebox_override("panel", style)
@@ -1134,14 +1514,14 @@ func _make_speech_bubble() -> PanelContainer:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_font_size_override("font_size", 12)
-	label.add_theme_color_override("font_color", Color("f4f1dc"))
+	label.add_theme_color_override("font_color", Color("10161c"))
 	bubble.add_child(label)
 
 	var pointer := Polygon2D.new()
 	pointer.name = "Pointer"
 	pointer.material = unshaded
-	pointer.color = style.border_color
-	pointer.polygon = PackedVector2Array([Vector2(-6, -1), Vector2(6, -1), Vector2(0, 6)])
+	pointer.color = Color("141c24")
+	pointer.polygon = PackedVector2Array([Vector2(-7, -1), Vector2(7, -1), Vector2(0, 7)])
 	bubble.add_child(pointer)
 	speech_layer.add_child(bubble)
 	return bubble
@@ -1182,22 +1562,73 @@ func _position_speech(bubble: PanelContainer, pos: Vector2, delta: float) -> voi
 	bubble.get_node("Pointer").position = anchor
 
 
+func _draw_workstation(c: Node2D, kind: String) -> void:
+	var bench := Rect2(-38, -20, 76, 35)
+	c.draw_rect(bench.grow(3), INK)
+	c.draw_rect(bench, Color("956a46") if kind == "gardening" else Color("766c5b"))
+	c.draw_rect(bench.grow(-4), Color("473426") if kind == "gardening" else Color("504b40"))
+	match kind:
+		"mining":
+			for x in [-26, 26]:
+				c.draw_circle(Vector2(x, 15), 9, INK)
+				c.draw_circle(Vector2(x, 15), 5, Color("847666"))
+			for j in 9:
+				var pos := Vector2(j * 7 - 28, -19 - abs(sin(j)) * 10)
+				c.draw_circle(pos, 11, INK)
+				c.draw_circle(pos, 9, Color("948270"))
+			c.draw_texture_rect(assets.items["flimsy_pickaxe"], Rect2(-21, -32, 44, 44), false)
+		"tool_rack", "shop":
+			var tools := ["duct_tape", "crowbar", "garden_trowel"] if kind == "shop" else ["flimsy_pickaxe", "flimsy_pickaxe", "flimsy_pickaxe"]
+			for j in 3:
+				c.draw_texture_rect(assets.items[tools[j]], Rect2(-41 + 26 * j, -23, 33, 33), false)
+		"boxing":
+			c.draw_rect(Rect2(-18, -56, 36, 68), INK)
+			c.draw_rect(Rect2(-15, -53, 30, 62), Color("943d28"))
+			c.draw_rect(Rect2(-12, -50, 5, 54), Color("bd6142"))
+			for y in [-46, -3]:
+				c.draw_line(Vector2(-16, y), Vector2(16, y), INK, 5)
+		"gardening", "harvest":
+			for x in [-24, -8, 8, 24]:
+				for y in [-9, 3]:
+					c.draw_circle(Vector2(x, y), 5, Color("2c221b"))
+					c.draw_line(Vector2(x, y), Vector2(x - 4, y - 5), Color("899447"), 4, true)
+					c.draw_line(Vector2(x, y), Vector2(x + 4, y - 7), Color("adc063"), 4, true)
+		"kitchen":
+			for x in [-22, 0, 22]:
+				c.draw_circle(Vector2(x, -3), 10, INK)
+				c.draw_circle(Vector2(x, -4), 9, Color("c6bda8"))
+				c.draw_circle(Vector2(x, -4), 6, Color("958876"))
+		"workshop":
+			c.draw_texture_rect(assets.items["metal_sheet"], Rect2(-35, -20, 34, 34), false)
+			c.draw_texture_rect(assets.items["crowbar"], Rect2(-8, -20, 36, 36), false)
+			for x in [18, 24, 30]:
+				c.draw_line(Vector2(x, 10), Vector2(x + 3, 5), Color("ffb34a"), 3)
+
+
 func _update_activity_labels(activities: Array) -> void:
 	for a_var in activities:
 		var act: Dictionary = a_var
 		var aid := str(act.id)
 		if not activity_labels.has(aid):
+			if aid in ["gardening", "kitchen", "workshop", "harvest", "mining", "shop", "tool_rack", "boxing"]:
+				var station := _DrawLayer.new()
+				station.position = world_position(act.pos)
+				station.z_index = 11
+				station.draw_cb = _draw_workstation.bind(aid)
+				add_child(station)
 			var lbl := Label.new()
-			lbl.add_theme_font_size_override("font_size", 11)
-			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_style_tag(lbl, 11)
 			lbl.size = Vector2(180.0, 20.0)
 			lbl.z_index = 21
-			lbl.modulate = Color("7ef0d6")
+			lbl.modulate = Color("e6d5b5")
 			add_child(lbl)
 			activity_labels[aid] = lbl
 		var l: Label = activity_labels[aid]
 		l.position = world_position(act.pos) + Vector2(-90.0, 18.0)
 		l.text = "%s [E]" % str(act.name).to_upper()
+		if aid in ["gardening", "kitchen", "workshop", "harvest", "mining", "shop"]:
+			l.modulate = Color("ffc272")
+			l.text = "$  " + l.text
 		l.show()
 
 
@@ -1423,7 +1854,7 @@ func _draw_vision(canvas: Node2D) -> void:
 		var g: Dictionary = guards[gid]
 		var center := _guard_position(gid, g)
 		var flashlight := bool(g.get("flashlight", false))
-		var col := Color(1.0, 0.96, 0.78, 0.42) if flashlight else Color(0.98, 0.88, 0.38, 0.22)
+		var col := Color(1.0, 0.85, 0.58, 0.29) if flashlight else Color(0.96, 0.75, 0.40, 0.14)
 		match g.get("state", "patrol"):
 			"curious":
 				col = Color(1.0, 0.74, 0.22, 0.34 if flashlight else 0.30)
@@ -1434,7 +1865,7 @@ func _draw_vision(canvas: Node2D) -> void:
 		var hud_state: Dictionary = dynamic_state.get("hud", {})
 		var crouch_scale := 0.72 if bool(hud_state.get("crouching", false)) and str(hud_state.get("bulky", "")).is_empty() else 1.0
 		_draw_cone(canvas, center, g, float(g.get("vision_range", 6.0)) * crouch_scale * TILE,
-				deg_to_rad(float(g.get("fov_deg", 85.0))), 72, col, 2.0 if flashlight else 1.6)
+				deg_to_rad(float(g.get("fov_deg", 85.0))), 36, col, 1.6)
 		canvas.draw_arc(center, TILE * 0.4, 0.0, TAU, 32, Color(col, 0.62), 1.6)
 
 	for cam: Dictionary in dynamic_state.get("cameras", []):
@@ -1447,7 +1878,7 @@ func _draw_vision(canvas: Node2D) -> void:
 			col = Color(1.0, 0.24, 0.20, 0.30)
 		col.a += alert * 0.28
 		_draw_cone(canvas, world_position(cam.pos), cam, float(cam.get("range", 7.0)) * TILE,
-				deg_to_rad(float(cam.get("fov_deg", 50.0))), 56, col, 2.0)
+				deg_to_rad(float(cam.get("fov_deg", 50.0))), 28, col, 1.8)
 
 
 func _draw_dynamic_overlay(canvas: Node2D) -> void:
@@ -1477,7 +1908,7 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 
 		var suspicion := clampf(float(g.get("suspicion", 0.0)), 0.0, 1.0)
 		if suspicion > 0.05:
-			var bar := Rect2(center + Vector2(-17, -31), Vector2(34, 4))
+			var bar := Rect2(center + Vector2(-17, -67), Vector2(34, 4))
 			var col := Color("ffe264").lerp(Color("ff923b"), minf(1.0, suspicion * 2.0))
 			col = col.lerp(Color("ff4039"), maxf(0.0, suspicion * 2.0 - 1.0))
 			canvas.draw_rect(bar.grow(1.5), Color("101921"))
@@ -1515,8 +1946,14 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 	for stash_var in dynamic_state.get("stashes", []):
 		var stash: Dictionary = stash_var
 		var stash_items: Array = stash.get("items", [])
-		var scol := Color("f6d575") if not stash_items.is_empty() else Color("5ba8cc")
-		canvas.draw_arc(world_position(stash.pos), 17.0, 0.0, TAU, 20, scol, 2.4)
+		# A stitched pocket at the foot of the mattress leaves the sleeper visible.
+		var at := world_position(stash.pos) + Vector2(43, -30)
+		var pocket := Rect2(at - Vector2(10, 6), Vector2(20, 12))
+		canvas.draw_rect(pocket.grow(2), INK)
+		canvas.draw_rect(pocket, Color("967a56"))
+		canvas.draw_dashed_line(at - Vector2(9, 2), at + Vector2(9, -2), Color("ead0a0"), 1.0, 3.0)
+		if not stash_items.is_empty():
+			canvas.draw_circle(at + Vector2(10, -5), 4, Color("ffd16e"))
 
 	var hud: Dictionary = dynamic_state.get("hud", {})
 	if panel_sprite and (hud.has("panel_repaired") or hud.has("panel_progress")):
@@ -1529,11 +1966,31 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 	for pt_var in dynamic_state.get("pass_throughs", []):
 		var pt: Dictionary = pt_var
 		var has_item := not str(pt.get("item", "")).is_empty()
-		var pcol := Color("ffe082") if has_item else Color("6ed4bc")
-		if has_wire and pt.get("id") == "gallery_bars":
-			var radius := 24.0 + 2.0 * sin(anim_time * 4.0)
-			canvas.draw_arc(world_position(pt.pos), radius, 0.0, TAU, 32, Color("ffa55dbb"), 2.0)
-		canvas.draw_arc(world_position(pt.pos), 19.0, 0.0, TAU, 20, pcol, 2.6)
+		var center := world_position(pt.pos)
+		var wire_ready := has_wire and str(pt.id) == "gallery_bars"
+		var accent := Color("95e3b0") if has_item else Color("ffb64f")
+		var tray := Rect2(center - Vector2(22, 14), Vector2(44, 28))
+		canvas.draw_rect(tray.grow(3), INK)
+		canvas.draw_rect(tray, Color("7d674c"))
+		canvas.draw_rect(tray.grow(-4), Color("30261d"))
+		canvas.draw_line(tray.position, tray.position + Vector2(44, 0), Color("d2b88b"), 2)
+		for side in [-1, 1]:
+			var edge := center + Vector2(side * 20, 0)
+			canvas.draw_line(edge - Vector2(0, 9), edge + Vector2(0, 9), accent, 3)
+		if has_item:
+			var icon: Texture2D = assets.items.get(pt.get("item_id", ""), assets.items["note"])
+			canvas.draw_texture_rect(icon, Rect2(center - Vector2(16, 16), Vector2(32, 32)), false)
+		else:
+			canvas.draw_line(center - Vector2(11, 0), center + Vector2(11, 0), accent, 2)
+			for side in [-1, 1]:
+				var tip := center + Vector2(side * 11, 0)
+				canvas.draw_polyline(PackedVector2Array([tip + Vector2(-side * 5, -4), tip, tip + Vector2(-side * 5, 4)]), accent, 2)
+		if wire_ready or has_item or center.distance_to(world_position(dynamic_state.position)) < TILE * 2:
+			var label := "TAKE  /  " + str(pt.item) if has_item else "PASS ITEM"
+			var width := ThemeDB.fallback_font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 16
+			var base := center - Vector2(width / 2, 96)
+			canvas.draw_rect(Rect2(base, Vector2(width, 20)), INK)
+			canvas.draw_string(ThemeDB.fallback_font, base + Vector2(0, 14), label, HORIZONTAL_ALIGNMENT_CENTER, width, 12, accent)
 
 	# 6. Tunnel digging progress bar & coastal escape rendezvous circle
 	if dynamic_state.has("tunnel"):
@@ -1572,7 +2029,10 @@ func _draw_dynamic_overlay(canvas: Node2D) -> void:
 	for a_var in dynamic_state.get("activities", []):
 		var act: Dictionary = a_var
 		var apos := world_position(act.pos)
-		canvas.draw_arc(apos, 20.0, 0.0, TAU, 22, Color(0.45, 0.92, 0.80, 0.82), 2.5)
+		if apos.distance_to(world_position(dynamic_state.position)) < TILE * 1.8:
+			for side in [-1, 1]:
+				var corner := apos + Vector2(side * 26, 13)
+				canvas.draw_polyline(PackedVector2Array([corner - Vector2(side * 10, 0), corner, corner - Vector2(0, 10)]), Color("ffbc57"), 2, true)
 
 	var brawl: Dictionary = dynamic_state.get("brawl", {})
 	if bool(brawl.get("active", false)):

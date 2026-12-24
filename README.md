@@ -12,10 +12,18 @@ Start the room server and open one game instance per player. The game opens dire
 2. **Act 1 — Leave your cells:** when the West Wing Officer moves away, the Navigator opens door **n** with **E**. The Smuggler picks the **2-pin lock** on door **s** (hold **E** to lift each pin, release in the green zone; slipping rattles the door).
 3. **Act 2 — Rewire the panel:** the Gallery Panel (**P**) starts severed. The Navigator grabs the **Copper Wire** along the south wall of the West Gallery (using the **Laundry Cart** with **E** to distract the officer if needed) and places it in the **Gallery Bars** pass-through slot. The Smuggler collects it from the East side.
 4. **Act 2 — Relay the 3-symbol code:** visual hand signals only carry across the bars (**5-tile range**), not from the panel. Meet at the marked tiles by the central bars until the HUD shows **Partner in sight · Signals clear**. The Navigator reads the 3-symbol tattoo (**M**) and signals each symbol in order (**C**, then **1 / 2 / 3**). The Smuggler repairs the panel with **E**, opens it with **E**, and enters all 3 symbols in order to open gates **A** and **B**.
-5. **Act 3 — Unbolt the Courtyard Gate:** walk through **A** and **B** into the lower corridor. When both players stand near the Courtyard Gate (**Y**), **hold E together** until the progress bar reaches 100%. The gate opens permanently and ends the cell block sweep.
+5. **Act 3 — Unbolt the Courtyard Gate:** walk through **A** and **B** into the lower corridor. When both players stand near the Courtyard Gate (**Y**), **hold E together** until the progress bar reaches 100%. The gate unlocks and the cell block sweep ends.
 6. Head into the **Courtyard** and explore the prison. Crate stacks block line of sight and signals. South of the Courtyard lie the **Library** (west), **Mess Hall** (centre), and **Security** (east); talk to inmates (**E**) for clues about the **Metal Spoon** tunnel, **Boat Timber**, **Yard Gym**, **Pool Table** favors, and **Power Station** sabotage.
 7. Open the Maintenance door from the Mess Hall or the Storage door from Security with **E** (or pick the **Library shortcut** lock with the **Service Key**). Maintenance and Storage connect to the **Perimeter**, **Coast**, and **Dock**.
-8. Return to the cell block anytime through the doors you opened. Ringed tiles mark places to regroup and signal. See the full [Level 1, NPCs & Guards guide (Português)](docs/NIVEL1_PUZZLES_NPCS_GUARDAS.md) for details.
+8. Return to the cell block outside scheduled lock-ins. Ringed tiles mark places to regroup and signal. See the full [Level 1, NPCs & Guards guide (Português)](docs/NIVEL1_PUZZLES_NPCS_GUARDAS.md) for details.
+
+## Life after the courtyard gate
+
+A day lasts 15 real minutes. Morning lasts 4 minutes, followed by a 60-second escort to the mess hall, 90 seconds inside, 5 minutes of afternoon activities, a 90-second return to cells and 2 minutes of lockdown. Release movement to follow the route automatically. Late players are brought inside when the doors close. Both players can press **E** by their own beds to rest until morning. Moving cancels your vote. Use **Q+E** to access the mattress stash at night.
+
+Go east from the courtyard for the commissary, greenhouse, dormitory and boxing club. The quarry is south of the greenhouse. Press **E** and follow **1 / 2 / 3** to deliver stone for $18. Each delivery grants access to one pickaxe at the rack southwest of the cart. Stealing makes noise and adds 30 heat. Hold **E** in the Navigator's tunnel corner to dig. In the shop use **1-4** to buy and **G** to leave.
+
+The Navigator can toggle guards with **Ctrl+Shift+X** and force doors open with **Ctrl+Shift+O**. The second switch suspends escort and confinement for both players. Turning it off before reunion returns the players to their cells. Restart clears both switches.
 
 ## Run from Rider
 
