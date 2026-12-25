@@ -14,11 +14,15 @@ from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 if __package__:
-    from .cell_block import GAME as CELL_BLOCK_GAME, CellBlockSession
+    from .cell_block import GAME as CELL_BLOCK_GAME
+    from .cell_block import CellBlockSession
     from .session import HZ, NAV, ROOM, SIGNALS, SMUG, VOICE_RANGE, Session
+    from .sim import billiards
 else:
-    from cell_block import GAME as CELL_BLOCK_GAME, CellBlockSession
+    from cell_block import GAME as CELL_BLOCK_GAME
+    from cell_block import CellBlockSession
     from session import HZ, NAV, ROOM, SIGNALS, SMUG, VOICE_RANGE, Session
+    from sim import billiards
 
 
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -27,7 +31,21 @@ INVITE_TIMEOUT = 600
 IDLE_TIMEOUT = 900
 SEND_TIMEOUT = 3
 HELD = ("left", "right", "up", "down", "crouch", "use", "focus")
-PRESSED = ("map", "signal", "use", "drop", "cover", *SIGNALS)
+PRESSED = (
+    "assist",
+    "map",
+    "signal",
+    "use",
+    "drop",
+    "cover",
+    "repair",
+    "cycle_slot",
+    "slot_5",
+    "slot_6",
+    "toggle_guards",
+    "toggle_doors",
+    *SIGNALS,
+)
 PCM = struct.Struct("<320h")  # 20 ms of signed mono PCM at 16 kHz.
 SILENCE_RMS = 0.003 * 32767  # Same threshold as the microphone in voice.gd.
 
@@ -59,10 +77,15 @@ class Controls:
     def update(self, data, now):
         held = data.get("held", [])
         presses = data.get("press", [])
-        if (data.get("type") != "input" or not isinstance(held, list)
-                or not isinstance(presses, list) or len(held) > 16 or len(presses) > 16
-                or any(key not in HELD for key in held)
-                or any(key not in PRESSED for key in presses)):
+        if (
+            data.get("type") != "input"
+            or not isinstance(held, list)
+            or not isinstance(presses, list)
+            or len(held) > 16
+            or len(presses) > 16
+            or any(key not in HELD for key in held)
+            or any(key not in PRESSED and not billiards.shot(key) for key in presses)
+        ):
             raise ValueError("Invalid input")
         self.held = held
         self.presses.extend(presses)
@@ -102,7 +125,9 @@ class Match:
             public = {key: hud[other][key] for key in ("crouch", "holding", "exit")}
             view = {**snapshot, "role": role, "hud": {role: hud[role], other: public}}
             # A stalled reader must not freeze its partner or keep a room forever.
-            await asyncio.wait_for(socket.send(json.dumps(view, separators=(",", ":"))), SEND_TIMEOUT)
+            await asyncio.wait_for(
+                socket.send(json.dumps(view, separators=(",", ":"))), SEND_TIMEOUT
+            )
 
     async def voice(self, role, packet, now):
         if len(packet) != PCM.size:
@@ -182,7 +207,7 @@ class Match:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
                 reason = task.result() or reason
-        except asyncio.TimeoutError:
+        except TimeoutError:
             reason = "Room closed because a connection stalled."
         except ConnectionClosed:
             pass
@@ -202,7 +227,9 @@ class CellBlockMatch(Match):
         for role, socket in self.sockets.items():
             view = self.session.view(role)
             view["type"] = "ready" if ready else "state"
-            await asyncio.wait_for(socket.send(json.dumps(view, separators=(",", ":"))), SEND_TIMEOUT)
+            await asyncio.wait_for(
+                socket.send(json.dumps(view, separators=(",", ":"))), SEND_TIMEOUT
+            )
 
     async def voice(self, role, packet, now):
         if len(packet) != PCM.size:
@@ -253,7 +280,7 @@ class Lobby:
                 await socket.wait_closed()
                 return
             await error(socket, "Create a room or enter an invitation code.")
-        except (ValueError, RecursionError, asyncio.TimeoutError):
+        except (TimeoutError, ValueError, RecursionError):
             await error(socket, "Invalid or missing room request.")
         except ConnectionClosed:
             pass
@@ -271,9 +298,12 @@ class Lobby:
         closed = asyncio.create_task(socket.wait_closed())
         reason = "Invitation expired. Create a new room."
         try:
-            await asyncio.wait_for(socket.send(json.dumps({"type": "waiting", "code": code})), SEND_TIMEOUT)
-            await asyncio.wait([closed, guest], timeout=INVITE_TIMEOUT,
-                               return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait_for(
+                socket.send(json.dumps({"type": "waiting", "code": code})), SEND_TIMEOUT
+            )
+            await asyncio.wait(
+                [closed, guest], timeout=INVITE_TIMEOUT, return_when=asyncio.FIRST_COMPLETED
+            )
             if guest.done():
                 reason = await ROOM_TYPES[game](socket, guest.result()).run()
         finally:
@@ -285,8 +315,18 @@ class Lobby:
 
 def listen(host, port, tls=None, lobby=None):
     lobby = lobby or Lobby()
-    return serve(lobby.handle, host, port, ssl=tls, compression=None, max_size=2048,
-                 max_queue=16, ping_interval=10, ping_timeout=10, close_timeout=2)
+    return serve(
+        lobby.handle,
+        host,
+        port,
+        ssl=tls,
+        compression=None,
+        max_size=2048,
+        max_queue=16,
+        ping_interval=10,
+        ping_timeout=10,
+        close_timeout=2,
+    )
 
 
 async def main():
@@ -303,7 +343,10 @@ async def main():
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(args.cert, args.key)
     async with listen(args.host, args.port, tls) as server:
-        print(f"Lock’em Up listening on {'wss' if tls else 'ws'}://{args.host}:{args.port}", flush=True)
+        print(
+            f"Lock’em Up listening on {'wss' if tls else 'ws'}://{args.host}:{args.port}",
+            flush=True,
+        )
         await server.serve_forever()
 
 

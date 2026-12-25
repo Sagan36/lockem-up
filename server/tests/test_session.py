@@ -1,9 +1,21 @@
 """Gameplay invariants and a complete run using only ordinary inputs."""
+
 import itertools
 import unittest
 
-from server.session import (EXIT, HZ, LEVERS, NAV, PANEL, SIGNALS, SMUG, SYMBOLS,
-                          Player, Session, can_stand)
+from server.session import (
+    EXIT,
+    HZ,
+    LEVERS,
+    NAV,
+    PANEL,
+    SIGNALS,
+    SMUG,
+    SYMBOLS,
+    Player,
+    Session,
+    can_stand,
+)
 
 
 def keys(*held, press=()):

@@ -15,9 +15,13 @@ var game := ""
 
 func connect_room(url: String, code: String) -> void:
 	var host := url.trim_prefix("ws://").get_slice("/", 0).get_slice(":", 0)
-	var local := url.begins_with("ws://") and host in ["127.0.0.1", "localhost"] and not url.contains("@")
+	var local := (
+		url.begins_with("ws://") and host in ["127.0.0.1", "localhost"] and not url.contains("@")
+	)
 	if not url.begins_with("wss://") and not local:
-		failed.emit("Use a secure wss:// server address. Plain ws:// is only available on this computer.")
+		failed.emit(
+			"Use a secure wss:// server address. Plain ws:// is only available on this computer."
+		)
 		return
 	request = {"type": "create"} if code.is_empty() else {"type": "join", "code": code}
 	if not game.is_empty():
@@ -57,7 +61,9 @@ func poll() -> void:
 				deadline = now + 610000
 				waiting.emit(value.code)
 			"ready" when not playing:
-				var correct_game: bool = value.has("room") if game.is_empty() else value.get("game") == game
+				var correct_game: bool = (
+					value.has("room") if game.is_empty() else value.get("game") == game
+				)
 				if not value.get("role") in ["Navigator", "Smuggler"] or not correct_game:
 					failed.emit("Incompatible game server.")
 					return
@@ -76,7 +82,13 @@ func poll() -> void:
 	if socket.get_ready_state() == WebSocketPeer.STATE_CLOSED and socket.get_close_code() == 4000:
 		failed.emit(socket.get_close_reason())
 	elif socket.get_ready_state() == WebSocketPeer.STATE_CLOSED or now > deadline:
-		failed.emit("Room disconnected." if playing else "Could not reach the room. Check the address and server.")
+		failed.emit(
+			(
+				"Room disconnected."
+				if playing
+				else "Could not reach the room. Check the address and server."
+			)
+		)
 
 
 func send_input(frame: Dictionary, role: String) -> void:

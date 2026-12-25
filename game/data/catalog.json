@@ -1,0 +1,217 @@
+{
+  "version": 1,
+  "items": {
+    "copper_wire": {
+      "name": "Copper Wire",
+      "category": "concealable",
+      "contraband": true,
+      "max_durability": 0,
+      "value": 20,
+      "description": "Rewires severed prison panels or crafts electrical components."
+    },
+    "metal_spoon": {
+      "name": "Metal Spoon",
+      "category": "concealable",
+      "contraband": true,
+      "max_durability": 100,
+      "dig_mult": 1.0,
+      "dig_wear_per_stage": 24.0,
+      "dig_tier": 1,
+      "damage": 10,
+      "value": 15,
+      "description": "Sturdy canteen spoon capable of scraping soft soil."
+    },
+    "garden_trowel": {
+      "name": "Garden Trowel",
+      "category": "concealable",
+      "contraband": true,
+      "max_durability": 100,
+      "dig_mult": 1.35,
+      "dig_wear_per_stage": 16.0,
+      "dig_tier": 2,
+      "damage": 14,
+      "value": 45,
+      "description": "Pointed steel yard trowel. Digs 35% faster with less wear."
+    },
+    "service_key": {
+      "name": "Service Key",
+      "category": "discreet",
+      "contraband": true,
+      "max_durability": 100,
+      "value": 90,
+      "description": "Security service key used to pick restricted shortcut locks."
+    },
+    "duct_tape": {
+      "name": "Duct Tape",
+      "category": "discreet",
+      "contraband": false,
+      "max_durability": 0,
+      "repair_amount": 45.0,
+      "value": 18,
+      "description": "Press [H] to restore +45% durability on a damaged tool, or use in crafting."
+    },
+    "boat_timber": {
+      "name": "Boat Timber",
+      "category": "bulky",
+      "contraband": true,
+      "max_durability": 0,
+      "value": 50,
+      "description": "Heavy wooden plank used to repair the abandoned dock boat or craft tunnel braces."
+    },
+    "flimsy_shovel": {
+      "name": "Flimsy Shovel",
+      "category": "concealable",
+      "contraband": true,
+      "max_durability": 75,
+      "dig_mult": 1.5,
+      "dig_wear_per_stage": 14.0,
+      "dig_tier": 2,
+      "damage": 16,
+      "value": 55,
+      "description": "Crafted digging tool for soft dirt and packed clay."
+    },
+    "flimsy_pickaxe": {
+      "name": "Flimsy Pickaxe",
+      "category": "discreet",
+      "contraband": true,
+      "max_durability": 85,
+      "dig_mult": 1.75,
+      "dig_wear_per_stage": 12.0,
+      "dig_tier": 3,
+      "damage": 22,
+      "value": 85,
+      "description": "Crafted underground mining pickaxe able to break rock."
+    },
+    "timber_brace": {
+      "name": "Timber Brace",
+      "category": "discreet",
+      "contraband": true,
+      "max_durability": 0,
+      "value": 30,
+      "description": "Supports excavated underground tunnel roofs to prevent cave-ins."
+    },
+    "guard_outfit": {
+      "name": "Guard Outfit",
+      "category": "discreet",
+      "contraband": true,
+      "max_durability": 100,
+      "value": 110,
+      "description": "Dyed guard uniform that drastically lowers suspicion in restricted zones."
+    },
+    "blue_ink": {
+      "name": "Blue Ink",
+      "category": "discreet",
+      "contraband": false,
+      "max_durability": 0,
+      "value": 30,
+      "description": "Used with an inmate uniform to dye a Guard Outfit."
+    },
+    "inmate_uniform": {
+      "name": "Spare Uniform",
+      "category": "discreet",
+      "contraband": false,
+      "max_durability": 0,
+      "value": 25,
+      "description": "Spare prison uniform useful for disguises."
+    },
+    "metal_sheet": {
+      "name": "Metal Sheet",
+      "category": "discreet",
+      "contraband": true,
+      "max_durability": 0,
+      "value": 35,
+      "description": "Workshop steel plate for crafting reinforced tools."
+    },
+    "crowbar": {
+      "name": "Crowbar",
+      "category": "discreet",
+      "contraband": true,
+      "max_durability": 90,
+      "damage": 24,
+      "value": 80,
+      "description": "Heavy iron prybar and potent melee weapon."
+    },
+    "soil_bag": {
+      "name": "Soil Bag",
+      "category": "concealable",
+      "contraband": true,
+      "max_durability": 0,
+      "value": 0,
+      "description": "Excavated tunnel dirt. Flush in cell toilet or dump in the yard."
+    }
+  },
+  "recipes": [
+    {
+      "id": "craft_flimsy_shovel",
+      "name": "Flimsy Shovel",
+      "output": "flimsy_shovel",
+      "min_int": 30,
+      "energy_cost": 8,
+      "category": "tool",
+      "ingredients": ["metal_spoon", "metal_sheet", "duct_tape"]
+    },
+    {
+      "id": "craft_timber_brace",
+      "name": "Timber Brace",
+      "output": "timber_brace",
+      "min_int": 30,
+      "energy_cost": 6,
+      "category": "tunnel",
+      "ingredients": ["boat_timber", "duct_tape"]
+    },
+    {
+      "id": "craft_flimsy_pickaxe",
+      "name": "Flimsy Pickaxe",
+      "output": "flimsy_pickaxe",
+      "min_int": 40,
+      "energy_cost": 10,
+      "category": "tool",
+      "ingredients": ["garden_trowel", "crowbar", "duct_tape"]
+    },
+    {
+      "id": "craft_guard_outfit",
+      "name": "Guard Outfit",
+      "output": "guard_outfit",
+      "min_int": 40,
+      "energy_cost": 8,
+      "category": "stealth",
+      "ingredients": ["inmate_uniform", "blue_ink"]
+    }
+  ],
+  "shops": {
+    "hustler_1": {
+      "name": "Slick Eddie's Stash",
+      "min_opinion": 40,
+      "stock": [
+        {"item_id": "duct_tape", "price": 18},
+        {"item_id": "garden_trowel", "price": 45},
+        {"item_id": "crowbar", "price": 80},
+        {"item_id": "metal_sheet", "price": 35}
+      ]
+    },
+    "right_outer": {
+      "name": "Black Market Cell 105",
+      "min_opinion": 40,
+      "stock": [
+        {"item_id": "copper_wire", "price": 20},
+        {"item_id": "blue_ink", "price": 30},
+        {"item_id": "inmate_uniform", "price": 25},
+        {"item_id": "duct_tape", "price": 18}
+      ]
+    }
+  },
+  "work_rules": {"max_misses": 3, "miss_energy": 2, "speed": 0.38, "width": 0.27, "shrink": 0.88, "assist_width": 1.45, "assist_speed": 0.8},
+  "training": {"gym": 12, "boxing": 12, "library": 10},
+  "jobs": {
+    "mining": {"name": "Stone quarry", "mode": "strike", "width": 0.18, "tool": "flimsy_pickaxe", "pay_per_task": 18, "quota": 3, "bonus": 22, "energy_cost": 10},
+    "harvest": {"name": "Greenhouse", "mode": "balance", "tool": "garden_trowel", "pay_per_task": 12, "quota": 3, "bonus": 16, "energy_cost": 6},
+    "gardening": {"name": "Yard Gardening", "mode": "balance", "tool": "garden_trowel", "pay_per_task": 10, "quota": 4, "bonus": 20, "energy_cost": 6},
+    "kitchen": {"name": "Kitchen Helper", "pay_per_task": 8, "quota": 4, "bonus": 20, "energy_cost": 5},
+    "workshop": {"name": "Maintenance Workshop", "pay_per_task": 12, "quota": 4, "bonus": 25, "energy_cost": 7}
+  },
+  "underground_tiles": {
+    "dirt": {"name": "Soft Soil", "min_tier": 1, "hardness": 1.0, "energy": 6.0, "wear": 6.0, "drop": "soil_bag"},
+    "clay": {"name": "Packed Clay", "min_tier": 2, "hardness": 1.6, "energy": 9.0, "wear": 9.0, "drop": "soil_bag"},
+    "rock": {"name": "Bedrock", "min_tier": 3, "hardness": 2.4, "energy": 12.0, "wear": 11.0, "drop": "soil_bag"}
+  }
+}

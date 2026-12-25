@@ -3,7 +3,7 @@ extends Node
 signal packet(data: PackedByteArray)
 
 const RATE := 16000
-const SAMPLES := 320 # One 20 ms packet, signed 16-bit mono.
+const SAMPLES := 320  # One 20 ms packet, signed 16-bit mono.
 const SILENCE_RMS := 0.003
 const IDLE := "Hold V to talk"
 

@@ -1,0 +1,53 @@
+name: Quality & Regression Checks
+
+on:
+  push:
+    branches: [main, dev, "refactor/**"]
+  pull_request:
+
+jobs:
+  python-tests-and-lint:
+    name: Python tests, Ruff & benchmark
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r server/requirements.txt ruff
+
+      - name: Ruff lint
+        run: ruff check server tools
+
+      - name: Ruff format check
+        run: ruff format --check server tools
+
+      - name: Run Python unit tests
+        run: python -m unittest discover -s server/tests -v
+
+      - name: Server simulation benchmark smoke check
+        run: python -m tools.bench_prison --seconds 3
+
+  gdscript-lint:
+    name: GDScript static analysis & formatting
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install gdtoolkit
+        run: python -m pip install --upgrade pip gdtoolkit
+
+      - name: Run gdlint
+        run: gdlint game/scripts game/tests
+
+      - name: Run gdformat check
+        run: gdformat --check game/scripts game/tests

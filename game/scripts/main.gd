@@ -108,9 +108,10 @@ func start_online(url: String, code: String) -> void:
 	lobby.connecting()
 	room_code = code
 	online = Online.new()
-	online.waiting.connect(func(value: String):
-		room_code = value
-		lobby.show_code(value)
+	online.waiting.connect(
+		func(value: String):
+			room_code = value
+			lobby.show_code(value)
 	)
 	online.failed.connect(leave_room)
 	online.snapshot.connect(online_snapshot)
@@ -243,7 +244,9 @@ func apply_snapshot(next: Dictionary) -> void:
 			controls.clear()
 			frames.clear()
 			voice.reset()
-	var cut: bool = not state.has("players") or state.stage != next.stage or state.caught != next.caught
+	var cut: bool = (
+		not state.has("players") or state.stage != next.stage or state.caught != next.caught
+	)
 	state = next
 	wing.update_state(state, cut)
 	hud.update_state(state)
@@ -275,7 +278,7 @@ func update_cameras(weight: float) -> void:
 		views[1].visible = not shared
 		views[0].size.x = 1280 if shared else 639
 		weight = 1.0
-	for i in (1 if shared else 2):
+	for i in 1 if shared else 2:
 		var focus := ((a + b) / 2.0) if shared else (a if i == 0 else b)
 		var height := 7.35
 		if shared:
