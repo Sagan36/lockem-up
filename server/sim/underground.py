@@ -26,8 +26,17 @@ class UndergroundSystem:
         self.braces.add(cell)
         return True, "Installed Timber Brace — tunnel stabilized"
 
-    def mine_tile(self, cell: tuple[int, int], tile_kind: str, role: str, tool_key: str,
-                  vitals, inventory, pos, dt: float) -> tuple[bool, str]:
+    def mine_tile(
+        self,
+        cell: tuple[int, int],
+        tile_kind: str,
+        role: str,
+        tool_key: str,
+        vitals,
+        inventory,
+        pos,
+        dt: float,
+    ) -> tuple[bool, str]:
         tdef = load_catalog().get("underground_tiles", {}).get(tile_kind)
         if not tdef:
             return False, "Indestructible rock"
@@ -42,7 +51,9 @@ class UndergroundSystem:
         energy_need = float(tdef["energy"]) * dt
         if not vitals.spend_energy(role, energy_need):
             return False, "Out of energy to mine"
-        rate = (float(tspec.get("dig_mult", 1.0)) * vitals.dig_strength_multiplier(role)) / float(tdef["hardness"])
+        rate = (float(tspec.get("dig_mult", 1.0)) * vitals.dig_strength_multiplier(role)) / float(
+            tdef["hardness"]
+        )
         prog = self.tile_progress.get(cell, 0.0) + rate * dt
         inventory.damage_item(role, tool_key, float(tdef["wear"]) * dt)
         if prog >= 1.0:

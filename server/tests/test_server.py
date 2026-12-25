@@ -9,9 +9,8 @@ from unittest.mock import AsyncMock, patch
 from websockets.asyncio.client import connect
 
 from server.cell_block import GAME as CELL_BLOCK_GAME
-from server.server import CellBlockMatch, Lobby, Match, PCM, listen
+from server.server import PCM, CellBlockMatch, Lobby, Match, listen
 from server.session import NAV, SMUG, Player
-
 
 VOICE = PCM.pack(*([2048, -2048] * 160))
 
@@ -31,7 +30,7 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.lobby = Lobby()
         self.server = await listen("127.0.0.1", 0, lobby=self.lobby)
-        self.url = "ws://127.0.0.1:%d" % self.server.sockets[0].getsockname()[1]
+        self.url = f"ws://127.0.0.1:{self.server.sockets[0].getsockname()[1]}"
         self.sockets = []
 
     async def asyncTearDown(self):
@@ -91,8 +90,17 @@ class RoomTests(unittest.IsolatedAsyncioTestCase):
         state = await receive(host, lambda m: m["hud"][NAV]["clue"])
         self.assertEqual(set(state["hud"][SMUG]), {"crouch", "holding", "exit"})
         # A claimed role and a forged position must not override socket ownership.
-        await guest.send(json.dumps({"type": "input", "held": ["down"], "press": ["use"],
-                                     "role": NAV, "players": {NAV: [10, 10]}}))
+        await guest.send(
+            json.dumps(
+                {
+                    "type": "input",
+                    "held": ["down"],
+                    "press": ["use"],
+                    "role": NAV,
+                    "players": {NAV: [10, 10]},
+                }
+            )
+        )
         state = await receive(guest, lambda m: m["hud"][SMUG]["active"])
         self.assertEqual(set(state["hud"][NAV]), {"crouch", "holding", "exit"})
         self.assertEqual(state["players"][NAV], [-3.5, -0.6])

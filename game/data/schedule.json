@@ -1,0 +1,42 @@
+[
+  {
+    "phase": "roll_call",
+    "seconds": 45,
+    "hour": 7
+  },
+  {
+    "phase": "free_time",
+    "seconds": 210,
+    "hour": 8
+  },
+  {
+    "phase": "meal_call",
+    "seconds": 35,
+    "hour": 12
+  },
+  {
+    "phase": "meal_time",
+    "seconds": 75,
+    "hour": 13
+  },
+  {
+    "phase": "afternoon",
+    "seconds": 240,
+    "hour": 14
+  },
+  {
+    "phase": "recreation",
+    "seconds": 90,
+    "hour": 18
+  },
+  {
+    "phase": "night_call",
+    "seconds": 45,
+    "hour": 20
+  },
+  {
+    "phase": "lockdown",
+    "seconds": 160,
+    "hour": 21
+  }
+]

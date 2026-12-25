@@ -82,7 +82,10 @@ class InventorySystem:
             self.bulky[role] = item["id"]
         else:
             self.inventory[role].append(item["id"])
-            if self.selected_slot[role] >= len(self.inventory[role]) or len(self.inventory[role]) == 1:
+            if (
+                self.selected_slot[role] >= len(self.inventory[role])
+                or len(self.inventory[role]) == 1
+            ):
                 self.selected_slot[role] = len(self.inventory[role]) - 1
 
     def take_carried_item(self, role: str, allow_bulky: bool = True) -> dict | None:
@@ -96,12 +99,17 @@ class InventorySystem:
                 item_id = self.inventory[role].pop(idx)
             else:
                 item_id = self.inventory[role].pop()
-            self.selected_slot[role] = min(self.selected_slot[role], max(0, len(self.inventory[role]) - 1))
+            self.selected_slot[role] = min(
+                self.selected_slot[role], max(0, len(self.inventory[role]) - 1)
+            )
             return self.items[item_id]
         return None
 
     def find_carried_by_kind(self, role: str, item_id: str) -> str:
-        if self.bulky[role] and self.items[self.bulky[role]].get("item_id", self.bulky[role]) == item_id:
+        if (
+            self.bulky[role]
+            and self.items[self.bulky[role]].get("item_id", self.bulky[role]) == item_id
+        ):
             return self.bulky[role]
         for key in self.inventory[role]:
             if key == item_id or self.items[key].get("item_id") == item_id:
@@ -117,7 +125,9 @@ class InventorySystem:
             return False
         if key in self.inventory[role]:
             self.inventory[role].remove(key)
-            self.selected_slot[role] = min(self.selected_slot[role], max(0, len(self.inventory[role]) - 1))
+            self.selected_slot[role] = min(
+                self.selected_slot[role], max(0, len(self.inventory[role]) - 1)
+            )
         elif self.bulky[role] == key:
             self.bulky[role] = ""
         if key in self.items:
@@ -144,7 +154,9 @@ class InventorySystem:
         return False
 
     def has_frisk_contraband(self, role: str) -> bool:
-        return bool(self.bulky[role]) or any(self.items[k]["contraband"] for k in self.inventory[role])
+        return bool(self.bulky[role]) or any(
+            self.items[k]["contraband"] for k in self.inventory[role]
+        )
 
     def active_dig_tool(self, role: str) -> str:
         inv = self.inventory[role]
@@ -170,7 +182,9 @@ class InventorySystem:
         if item["durability"] <= 0.0:
             if key in self.inventory[role]:
                 self.inventory[role].remove(key)
-                self.selected_slot[role] = min(self.selected_slot[role], max(0, len(self.inventory[role]) - 1))
+                self.selected_slot[role] = min(
+                    self.selected_slot[role], max(0, len(self.inventory[role]) - 1)
+                )
             item["state"] = "world"
             item["holder"] = ""
             item["position"] = item["origin"]
@@ -188,7 +202,8 @@ class InventorySystem:
                 target_key = cand["id"]
         if not target_key:
             damaged = [
-                k for k in inv
+                k
+                for k in inv
                 if self.items[k]["max_durability"] > 0
                 and self.items[k]["durability"] < self.items[k]["max_durability"]
             ]
@@ -202,8 +217,12 @@ class InventorySystem:
             return {}
         tool = self.items[key]
         amount = float(item_spec("duct_tape").get("repair_amount", DEFAULT_REPAIR_AMOUNT))
-        return dict(id=tool.get("item_id",key), name=tool["name"], before=tool["durability"]/tool["max_durability"],
-                    after=min(1., (tool["durability"]+amount)/tool["max_durability"]))
+        return dict(
+            id=tool.get("item_id", key),
+            name=tool["name"],
+            before=tool["durability"] / tool["max_durability"],
+            after=min(1.0, (tool["durability"] + amount) / tool["max_durability"]),
+        )
 
     def repair_tool(self, role: str) -> tuple[bool, str]:
         if not self.has_item(role, "duct_tape"):
@@ -224,17 +243,21 @@ class InventorySystem:
         for key in self.inventory[role]:
             it = self.items[key]
             max_dur = it["max_durability"]
-            inv_view.append({
-                "id": it.get("item_id", key),
-                "uid": key,
-                "name": it["name"],
-                "category": it["category"],
-                "concealed": key == hidden_id,
-                "contraband": it["contraband"],
-                "durability": int(round(it["durability"])) if max_dur > 0 else 0,
-                "max_durability": int(round(max_dur)),
-                "durability_pct": int(round(100.0 * it["durability"] / max_dur)) if max_dur > 0 else -1,
-            })
+            inv_view.append(
+                {
+                    "id": it.get("item_id", key),
+                    "uid": key,
+                    "name": it["name"],
+                    "category": it["category"],
+                    "concealed": key == hidden_id,
+                    "contraband": it["contraband"],
+                    "durability": int(round(it["durability"])) if max_dur > 0 else 0,
+                    "max_durability": int(round(max_dur)),
+                    "durability_pct": int(round(100.0 * it["durability"] / max_dur))
+                    if max_dur > 0
+                    else -1,
+                }
+            )
         slots = [inv_view[i] if i < len(inv_view) else {} for i in range(MAX_POCKET_ITEMS)]
         sel_idx = max(0, min(MAX_POCKET_ITEMS - 1, self.selected_slot[role]))
         equipped = slots[sel_idx] if slots[sel_idx] else {}

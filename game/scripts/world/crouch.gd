@@ -41,7 +41,9 @@ func bend_knee(rig: Skeleton3D, side: String, drop: Vector3) -> void:
 		return
 	# Two-bone solution. The knee moves forward as the pelvis lowers.
 	var axis := leg.normalized()
-	var along := (leg.length_squared() + a.length_squared() - b.length_squared()) / (2 * leg.length())
+	var along := (
+		(leg.length_squared() + a.length_squared() - b.length_squared()) / (2 * leg.length())
+	)
 	var bend := sqrt(maxf(0, a.length_squared() - along * along))
 	var knee := upper.origin + axis * along + FORWARD.slide(axis).normalized() * bend
 	var new_upper := knee - upper.origin

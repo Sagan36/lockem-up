@@ -200,10 +200,12 @@
       ]
     }
   },
+  "work_rules": {"max_misses": 3, "miss_energy": 2, "speed": 0.38, "width": 0.27, "shrink": 0.88, "assist_width": 1.45, "assist_speed": 0.8},
+  "training": {"gym": 12, "boxing": 12, "library": 10},
   "jobs": {
-    "mining": {"name": "Stone quarry", "tool": "flimsy_pickaxe", "pay_per_task": 18, "quota": 3, "bonus": 22, "energy_cost": 10},
-    "harvest": {"name": "Greenhouse", "tool": "garden_trowel", "pay_per_task": 12, "quota": 3, "bonus": 16, "energy_cost": 6},
-    "gardening": {"name": "Yard Gardening", "tool": "garden_trowel", "pay_per_task": 10, "quota": 4, "bonus": 20, "energy_cost": 6},
+    "mining": {"name": "Stone quarry", "mode": "strike", "width": 0.18, "tool": "flimsy_pickaxe", "pay_per_task": 18, "quota": 3, "bonus": 22, "energy_cost": 10},
+    "harvest": {"name": "Greenhouse", "mode": "balance", "tool": "garden_trowel", "pay_per_task": 12, "quota": 3, "bonus": 16, "energy_cost": 6},
+    "gardening": {"name": "Yard Gardening", "mode": "balance", "tool": "garden_trowel", "pay_per_task": 10, "quota": 4, "bonus": 20, "energy_cost": 6},
     "kitchen": {"name": "Kitchen Helper", "pay_per_task": 8, "quota": 4, "bonus": 20, "energy_cost": 5},
     "workshop": {"name": "Maintenance Workshop", "pay_per_task": 12, "quota": 4, "bonus": 25, "energy_cost": 7}
   },

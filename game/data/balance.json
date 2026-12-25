@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "movement": {
+    "speed": 4.8,
+    "crouch_factor": 0.58,
+    "bulky_factor": 0.65,
+    "strength_bulky_factor": 0.92,
+    "radius": 0.30,
+    "reach": 1.65
+  },
+  "stealth": {
+    "sight_range": 10.0,
+    "signal_range": 5.0,
+    "crouch_vision_factor": 0.72,
+    "blackout_fov_deg": 52.0,
+    "mask_noise_factor": 0.45,
+    "voice_range_2d": 12.0,
+    "voice_noise_radius": 7.2,
+    "voice_noise_cd_seconds": 0.65,
+    "focus_ready_seconds": 0.6,
+    "frisk_seconds": 1.4,
+    "frisk_grace_seconds": 4.0,
+    "radio_call_seconds": 2.0,
+    "radio_cd_seconds": 16.0,
+    "sweep_suspicion_rate": 1.2
+  },
+  "tunnel": {
+    "dig_fast_seconds": 3.0,
+    "dig_quiet_seconds": 6.0,
+    "strength_dig_mult": 1.40,
+    "exit_radius": 2.4
+  },
+  "services": {
+    "shift_task_bonus": 3,
+    "favor_price": 25,
+    "patrol_slow_seconds": 12,
+    "rest_energy_target": 65,
+    "clinic_hp_target": 100,
+    "permit_seconds": 75,
+    "linen_seconds": 60,
+    "brace_craft_cost": 8,
+    "soil_dump_heat_delta": -5,
+    "mining_extra_pay": 5,
+    "mining_extra_width": 0.085,
+    "mining_extra_speed": 0.59,
+    "mining_extra_wear": 3,
+    "mining_extra_noise": 7.0
+  },
+  "activities": {
+    "strength_duration_seconds": 90.0,
+    "tray_alibi_seconds": 45.0,
+    "pool_favor_cd_seconds": 20.0,
+    "lockpick_assist_tolerance": 0.05,
+    "lockpick_unlock_wear": 18.0,
+    "lockpick_slip_wear": 6.0,
+    "lockpick_slip_heat": 8.0,
+    "lockpick_slip_noise": 4.8,
+    "gym_target_reps": 3,
+    "gym_clang_noise": 4.2,
+    "boxing_duration_normal": 1.8,
+    "boxing_duration_assist": 3.0,
+    "boxing_ko_hits": 3,
+    "library_sequence_length": 3,
+    "library_preview_seconds": 3,
+    "work_tool_wear": 5,
+    "work_miss_noise": 5.0,
+    "work_spill_heat": 5,
+    "work_spill_wet_seconds": 8,
+    "stolen_pickaxe_heat": 30,
+    "stolen_pickaxe_noise": 6.0
+  }
+}

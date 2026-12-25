@@ -12,9 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import re
-import signal
 import socket
 import subprocess
 import sys
@@ -34,12 +32,18 @@ PROVIDERS = [
         lambda port: [
             "ssh",
             "-T",
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "ExitOnForwardFailure=yes",
-            "-o", "ServerAliveInterval=25",
-            "-o", "ServerAliveCountMax=3",
-            "-R", f"80:{DEFAULT_HOST}:{port}",
+            "-o",
+            "StrictHostKeyChecking=no",
+            "-o",
+            "UserKnownHostsFile=/dev/null",
+            "-o",
+            "ExitOnForwardFailure=yes",
+            "-o",
+            "ServerAliveInterval=25",
+            "-o",
+            "ServerAliveCountMax=3",
+            "-R",
+            f"80:{DEFAULT_HOST}:{port}",
             "nokey@localhost.run",
         ],
         re.compile(r"https://([a-zA-Z0-9.-]+\.lhr\.life)"),
@@ -49,12 +53,18 @@ PROVIDERS = [
         lambda port: [
             "ssh",
             "-T",
-            "-p", "443",
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "ExitOnForwardFailure=yes",
-            "-o", "ServerAliveInterval=25",
-            "-o", "ServerAliveCountMax=3",
+            "-p",
+            "443",
+            "-o",
+            "StrictHostKeyChecking=no",
+            "-o",
+            "UserKnownHostsFile=/dev/null",
+            "-o",
+            "ExitOnForwardFailure=yes",
+            "-o",
+            "ServerAliveInterval=25",
+            "-o",
+            "ServerAliveCountMax=3",
             f"-R0:{DEFAULT_HOST}:{port}",
             "a.pinggy.io",
         ],
@@ -81,7 +91,9 @@ def copy_to_clipboard(text: str) -> bool:
 
 def ensure_local_server(port: int) -> subprocess.Popen | None:
     if port_open(DEFAULT_HOST, port):
-        print(f"[server] Reusing existing Lock'em Up server on ws://{DEFAULT_HOST}:{port}", flush=True)
+        print(
+            f"[server] Reusing existing Lock'em Up server on ws://{DEFAULT_HOST}:{port}", flush=True
+        )
         return None
     print(f"[server] Starting Lock'em Up server on ws://{DEFAULT_HOST}:{port}...", flush=True)
     proc = subprocess.Popen(
@@ -140,7 +152,7 @@ async def start_tunnel(port: int) -> tuple[subprocess.Popen, str, str]:
                 break
             try:
                 line = await asyncio.wait_for(asyncio.to_thread(proc.stdout.readline), 2.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 continue
             if not line:
                 break
@@ -161,7 +173,9 @@ async def start_tunnel(port: int) -> tuple[subprocess.Popen, str, str]:
         proc.terminate()
         print(f"[tunnel] {name} URL was unreachable, trying fallback...", flush=True)
 
-    raise RuntimeError("Could not establish a working public tunnel. Check your internet connection.")
+    raise RuntimeError(
+        "Could not establish a working public tunnel. Check your internet connection."
+    )
 
 
 def print_banner(wss_url: str, provider: str, copied: bool) -> None:
@@ -216,7 +230,9 @@ async def run(port: int, check_only: bool) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--check", action="store_true", help="Verify server + tunnel end-to-end and exit.")
+    parser.add_argument(
+        "--check", action="store_true", help="Verify server + tunnel end-to-end and exit."
+    )
     args = parser.parse_args()
     try:
         code = asyncio.run(run(args.port, args.check))

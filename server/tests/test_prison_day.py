@@ -1,7 +1,8 @@
 """Integrated checks for v10 circulation, tools, services and alternative routes."""
+
 import unittest
 
-from server.cell_block import CellBlockSession, HZ, MEAL_START, NAV, ROLES, SMUG
+from server.cell_block import HZ, MEAL_START, NAV, ROLES, SMUG, CellBlockSession
 from server.sim import billiards, routine
 
 
@@ -32,7 +33,7 @@ class PrisonDay(unittest.TestCase):
         g._schedule_change("meal_time")
         self.assertTrue(all(g.closed(d) for d in "h7M2"))
         self.assertFalse(g._guard_route(g.seats[NAV], g.queue[NAV])[1])
-        self.assertFalse(g._find_path((17,28), (17,30)))
+        self.assertFalse(g._find_path((17, 28), (17, 30)))
 
     def test_gate_waits_for_threshold(self):
         g = self.g
@@ -51,10 +52,10 @@ class PrisonDay(unittest.TestCase):
         g.ticks = MEAL_START * HZ - 1
         g.tick({})
         self.assertIn(NAV, g.absent)
-        self.assertEqual(self.n.pos, (17.5,26.5))
+        self.assertEqual(self.n.pos, (17.5, 26.5))
         g.escorts[NAV] = g.guards[0]
         g.follow.add(NAV)
-        for _ in range(3*HZ):
+        for _ in range(3 * HZ):
             g.tick({})
         self.assertNotIn(NAV, g.absent)
         self.assertTrue(g.closed("h"))
@@ -66,14 +67,14 @@ class PrisonDay(unittest.TestCase):
         self.press("Square")
         self.assertEqual(g.shift[NAV], "workshop")
         self.visit("permit")
-        self.assertEqual(g.permits[NAV], g.ticks + 75*HZ)
+        self.assertEqual(g.permits[NAV], g.ticks + 75 * HZ)
         g.money[NAV] = 25
         self.visit("visit")
         self.press("Triangle")
         self.assertEqual(g.money[NAV], 0)
         self.visit("visit")
         self.press("Circle")
-        self.assertEqual(g.slow_until, g.ticks + 12*HZ)
+        self.assertEqual(g.slow_until, g.ticks + 12 * HZ)
         g.energy[NAV] = 0
         self.visit("bench")
         self.assertEqual(g.energy[NAV], 65)
@@ -84,12 +85,12 @@ class PrisonDay(unittest.TestCase):
     def test_freight_and_laundry(self):
         g = self.g
         self.assertTrue(g.closed("5"))
-        g.ticks = 130*HZ
+        g.ticks = 130 * HZ
         self.visit("linen")
         self.assertTrue(g.delivery())
         self.assertFalse(g.closed("5"))
-        self.assertEqual(g.linen[NAV], g.ticks + 60*HZ)
-        g.ticks = 210*HZ
+        self.assertEqual(g.linen[NAV], g.ticks + 60 * HZ)
+        g.ticks = 210 * HZ
         g.tick({})
         self.assertTrue(g.closed("5"))
 
@@ -97,7 +98,7 @@ class PrisonDay(unittest.TestCase):
         g = self.g
         self.visit("cabinet")
         self.assertTrue(g.has_item(NAV, "service_key"))
-        g.inv_sys.spawn_crafted_item(SMUG,"duct_tape",g.players[SMUG].pos)
+        g.inv_sys.spawn_crafted_item(SMUG, "duct_tape", g.players[SMUG].pos)
         g.capture("revista", NAV)
         self.assertTrue(g.has_item(SMUG, "duct_tape"))
         self.assertFalse(g.has_item(NAV, "service_key"))
@@ -114,23 +115,23 @@ class PrisonDay(unittest.TestCase):
         self.visit("chute")
         self.assertEqual(g.money[NAV], 0)
         s = g.players[SMUG]
-        s.x,s.z = g.lower["chute"]
-        g.tick({SMUG: {"press":["use"]}})
+        s.x, s.z = g.lower["chute"]
+        g.tick({SMUG: {"press": ["use"]}})
         self.assertTrue(g.has_item(SMUG, "timber_brace"))
         self.assertFalse(g.hatch)
-        self.n.x,self.n.z = 44.5,60.5
-        g.inv_sys.spawn_crafted_item(NAV,"garden_trowel",self.n.pos)
-        g.tick({NAV: {"held":["use"]}})
+        self.n.x, self.n.z = 44.5, 60.5
+        g.inv_sys.spawn_crafted_item(NAV, "garden_trowel", self.n.pos)
+        g.tick({NAV: {"held": ["use"]}})
         self.assertFalse(g.underground_sys.tile_progress)
-        g.consume_item(NAV,"garden_trowel")
-        g.inv_sys.spawn_crafted_item(NAV,"flimsy_pickaxe",self.n.pos)
-        for x in (45,51):
-            self.n.x = x-.5
-            for _ in range(3*HZ):
-                g.tick({NAV: {"held":["use"]}})
-            self.assertIn((x,60), g.underground_sys.dug_tiles)
+        g.consume_item(NAV, "garden_trowel")
+        g.inv_sys.spawn_crafted_item(NAV, "flimsy_pickaxe", self.n.pos)
+        for x in (45, 51):
+            self.n.x = x - 0.5
+            for _ in range(3 * HZ):
+                g.tick({NAV: {"held": ["use"]}})
+            self.assertIn((x, 60), g.underground_sys.dug_tiles)
         self.assertGreater(g.alert_until["coast"], g.ticks)
-        self.assertTrue(g._guard_route(g.lower["lower_entry"],g.lower["lower_exit"])[1])
+        self.assertTrue(g._guard_route(g.lower["lower_entry"], g.lower["lower_exit"])[1])
 
     def test_wager_and_invalid_shots(self):
         g = self.g
@@ -147,25 +148,25 @@ class PrisonDay(unittest.TestCase):
         g = self.g
         self.press("assist")
         self.visit("boxing")
-        self.assertEqual(g.minigames[NAV]["duration"],3*HZ)
+        self.assertEqual(g.minigames[NAV]["duration"], 3 * HZ)
         for _ in range(3):
-            self.press(("Triangle","Circle","Square")[g.minigames[NAV]["move"]])
-            for _ in range(HZ//2):
+            self.press(("Triangle", "Circle", "Square")[g.minigames[NAV]["move"]])
+            for _ in range(HZ // 2):
                 g.tick({})
         self.assertIsNone(g.minigames[NAV])
-        self.assertEqual(g.rest_training[NAV],1)
+        self.assertEqual(g.rest_training[NAV], 1)
 
     def test_full_cart_cannot_buy(self):
         g = self.g
         for _ in range(6):
-            g.inv_sys.spawn_crafted_item(NAV,"duct_tape", self.n.pos)
+            g.inv_sys.spawn_crafted_item(NAV, "duct_tape", self.n.pos)
         g.money[NAV] = 100
         self.visit("shop")
         stock = g.minigame_view(NAV)["stock"]
         self.assertTrue(stock[0]["full"])
-        self.assertEqual(stock[0]["after"],82)
+        self.assertEqual(stock[0]["after"], 82)
         self.press("Triangle")
-        self.assertEqual(g.money[NAV],100)
+        self.assertEqual(g.money[NAV], 100)
 
     def test_delivery_with_each_gate_blocked_individually(self):
         # A permitted crew can open manual doors. Do not assume possession
@@ -179,21 +180,25 @@ class PrisonDay(unittest.TestCase):
         for name in ("test_station", "hull_station"):
             destinations[name] = tuple(map(int, g.boat[name]))
         destinations["tunnel_exit"] = tuple(map(int, g.tunnel["exit"]))
-        walkable = {(x,z) for z,row in enumerate(g.layout) for x in range(len(row))
-                    if g.can_stand(x+.5,z+.5)}
+        walkable = {
+            (x, z)
+            for z, row in enumerate(g.layout)
+            for x in range(len(row))
+            if g.can_stand(x + 0.5, z + 0.5)
+        }
         for gate in g.doors:
             if g.closed(gate):
                 continue
             with self.subTest(gate=gate):
-                todo = [(18,23)]
+                todo = [(18, 23)]
                 seen = set(todo)
                 while todo:
-                    x,z = todo.pop()
-                    for cell in ((x+1,z),(x-1,z),(x,z-1),(x,z+1)):
+                    x, z = todo.pop()
+                    for cell in ((x + 1, z), (x - 1, z), (x, z - 1), (x, z + 1)):
                         if cell in walkable and cell not in seen and g.tile(*cell) != gate:
                             seen.add(cell)
                             todo.append(cell)
-                self.assertEqual([k for k,cell in destinations.items() if cell not in seen], [])
+                self.assertEqual([k for k, cell in destinations.items() if cell not in seen], [])
 
     def test_calls_reach_each_station_even_under_alert(self):
         g = self.g
@@ -203,18 +208,18 @@ class PrisonDay(unittest.TestCase):
             for role in ROLES:
                 goal = g.seats[role] if phase == "meal_call" else g.spawns[role]
                 for name, station in g.activities.items():
-                    path, exact = g._guard_route(station["position"],goal)
+                    path, exact = g._guard_route(station["position"], goal)
                     self.assertTrue(exact, name)
-                    self.assertTrue(all(g.can_stand(*pt) for pt in path),name)
+                    self.assertTrue(all(g.can_stand(*pt) for pt in path), name)
         g._schedule_change("lockdown")
         self.assertTrue(all(g.closed(mark) for mark in "nsABYZ8"))
 
     def test_partner_action_pose_respects_visibility(self):
         g = self.g
         self.visit("kitchen")
-        self.assertEqual(g.view(NAV)["pose"],"kitchen")
-        self.assertNotIn("partner_pose",g.view(SMUG))
-        g.players[SMUG].x, g.players[SMUG].z = self.n.x + .4, self.n.z
-        self.assertEqual(g.view(SMUG)["partner_pose"],"kitchen")
+        self.assertEqual(g.view(NAV)["pose"], "kitchen")
+        self.assertNotIn("partner_pose", g.view(SMUG))
+        g.players[SMUG].x, g.players[SMUG].z = self.n.x + 0.4, self.n.z
+        self.assertEqual(g.view(SMUG)["partner_pose"], "kitchen")
         self.press("drop")
-        self.assertEqual(g.view(SMUG)["partner_pose"],"")
+        self.assertEqual(g.view(SMUG)["partner_pose"], "")

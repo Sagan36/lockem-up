@@ -50,10 +50,18 @@ static func chamfer(r: Rect2, cut: float) -> PackedVector2Array:
 	var x := r.position.x
 	var y := r.position.y
 	var e := r.end
-	return PackedVector2Array([
-		Vector2(x + cut, y), Vector2(e.x - cut, y), Vector2(e.x, y + cut), Vector2(e.x, e.y - cut),
-		Vector2(e.x - cut, e.y), Vector2(x + cut, e.y), Vector2(x, e.y - cut), Vector2(x, y + cut),
-	])
+	return PackedVector2Array(
+		[
+			Vector2(x + cut, y),
+			Vector2(e.x - cut, y),
+			Vector2(e.x, y + cut),
+			Vector2(e.x, e.y - cut),
+			Vector2(e.x - cut, e.y),
+			Vector2(x + cut, e.y),
+			Vector2(x, e.y - cut),
+			Vector2(x, y + cut),
+		]
+	)
 
 
 static func rivet(canvas: CanvasItem, at: Vector2, radius: float) -> void:

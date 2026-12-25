@@ -1,0 +1,14 @@
+disable:
+  - max-line-length
+  - max-public-methods
+  - max-file-lines
+  - max-returns
+  - function-arguments-number
+  - class-definitions-order
+  - unused-argument
+excluded_directories:
+  - .git
+  - .godot
+  - build
+constant-name: "^(_?[A-Z][A-Z0-9_]*|_?[A-Z][a-zA-Z0-9]*)$"
+max-line-length: 140

@@ -1,7 +1,6 @@
 extends Node3D
 
 # Self-contained 2.5D (3D SubViewport) studio renderer for interactive prison minigames:
-# - "pool": 3D wooden mahogany & emerald felt pool table, cue stick, balls & pocket shot animation
 # - "gym": 3D Yard Gym bench press with animated Quaternius lifter & heavy cast-iron barbell
 # - "cafeteria": 3D stainless steel counter, food pans, sneeze guard & partitioned meal tray
 
@@ -9,14 +8,6 @@ const LIFTER_MODEL := preload("res://assets/quaternius/man.glb")
 
 var cam: Camera3D
 var accent_light: OmniLight3D
-
-var pool_stage: Node3D
-var pool_cue_pivot: Node3D
-var pool_cue_stick: Node3D
-var pool_guide: MeshInstance3D
-var pool_sight: Node3D
-var pool_cue_ball: MeshInstance3D
-var pool_target_ball: MeshInstance3D
 
 var gym_stage: Node3D
 var gym_barbell: Node3D
@@ -38,14 +29,15 @@ var anim_t := 0.0
 
 func _ready() -> void:
 	_setup_studio()
-	_build_pool_stage()
 	_build_gym_stage()
 	_build_cafeteria_stage()
 	_build_power_stage()
 	_hide_all()
 
 
-func _make_mat(col: Color, roughness := 0.72, metallic := 0.0, emission := Color.BLACK, emission_e := 0.0) -> StandardMaterial3D:
+func _make_mat(
+	col: Color, roughness := 0.72, metallic := 0.0, emission := Color.BLACK, emission_e := 0.0
+) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = col
 	m.roughness = roughness
@@ -57,7 +49,9 @@ func _make_mat(col: Color, roughness := 0.72, metallic := 0.0, emission := Color
 	return m
 
 
-func _box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material, rot_deg := Vector3.ZERO) -> MeshInstance3D:
+func _box(
+	parent: Node3D, sz: Vector3, pos: Vector3, mat: Material, rot_deg := Vector3.ZERO
+) -> MeshInstance3D:
 	var b := BoxMesh.new()
 	b.size = sz
 	var inst := MeshInstance3D.new()
@@ -69,7 +63,15 @@ func _box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material, rot_deg := V
 	return inst
 
 
-func _cyl(parent: Node3D, r_top: float, r_bot: float, h: float, pos: Vector3, mat: Material, rot_deg := Vector3.ZERO) -> MeshInstance3D:
+func _cyl(
+	parent: Node3D,
+	r_top: float,
+	r_bot: float,
+	h: float,
+	pos: Vector3,
+	mat: Material,
+	rot_deg := Vector3.ZERO
+) -> MeshInstance3D:
 	var c := CylinderMesh.new()
 	c.top_radius = r_top
 	c.bottom_radius = r_bot
@@ -128,71 +130,6 @@ func _setup_studio() -> void:
 	cam.fov = 38.0
 	cam.current = true
 	add_child(cam)
-
-
-func _build_pool_stage() -> void:
-	pool_stage = Node3D.new()
-	add_child(pool_stage)
-
-	var wood := _make_mat(Color("482814"), 0.55)
-	var felt := _make_mat(Color("0c4135"), 0.88)
-	var pocket := _make_mat(Color("0c1014"), 0.95)
-	var brass := _make_mat(Color("d6ae4b"), 0.30, 0.75)
-
-	# Concrete floor under table
-	_box(pool_stage, Vector3(10, 0.1, 8), Vector3(0.0, -0.05, 0.0), _make_mat(Color("1e1916"), 0.92))
-	# Mahogany table base, rails, legs & emerald felt surface
-	_box(pool_stage, Vector3(3.15, 0.24, 1.95), Vector3(0.0, 0.62, 0.0), wood)
-	_box(pool_stage, Vector3(2.82, 0.06, 1.62), Vector3(0.0, 0.74, 0.0), felt)
-	for lx in [-1.35, 1.35]:
-		for lz in [-0.75, 0.75]:
-			_box(pool_stage, Vector3(0.18, 0.55, 0.18), Vector3(lx, 0.275, lz), wood)
-	# Cushioned wooden borders
-	_box(pool_stage, Vector3(3.22, 0.10, 0.14), Vector3(0.0, 0.79, -0.92), wood)
-	_box(pool_stage, Vector3(3.22, 0.10, 0.14), Vector3(0.0, 0.79, 0.92), wood)
-	_box(pool_stage, Vector3(0.14, 0.10, 1.98), Vector3(-1.54, 0.79, 0.0), wood)
-	_box(pool_stage, Vector3(0.14, 0.10, 1.98), Vector3(1.54, 0.79, 0.0), wood)
-	# 6 dark recessed pockets + brass caps
-	for p in [
-		Vector3(-1.40, 0.775, -0.78), Vector3(0.0, 0.775, -0.82), Vector3(1.40, 0.775, -0.78),
-		Vector3(-1.40, 0.775, 0.78), Vector3(0.0, 0.775, 0.82), Vector3(1.40, 0.775, 0.78),
-	]:
-		_cyl(pool_stage, 0.11, 0.11, 0.04, p, pocket)
-	for cpos in [Vector3(-1.54, 0.84, -0.92), Vector3(1.54, 0.84, -0.92), Vector3(-1.54, 0.84, 0.92), Vector3(1.54, 0.84, 0.92)]:
-		_box(pool_stage, Vector3(0.18, 0.04, 0.18), cpos, brass)
-
-	for side in [-1, 1]:
-		for i in range(-4, 5):
-			if i != 0:
-				_box(pool_stage, Vector3(0.027, 0.012, 0.027), Vector3(i * 0.30, 0.845, side * 0.92), brass)
-		_box(pool_stage, Vector3(0.055, 0.05, 1.62), Vector3(side * 1.435, 0.795, 0), felt)
-	pool_sight = Node3D.new()
-	pool_stage.add_child(pool_sight)
-	pool_sight.position = Vector3(-0.75, 0.8, 0)
-	var chalk := _make_mat(Color("eee4cd"), 0.65)
-	for i in 8:
-		_cyl(pool_sight, 0.013, 0.013, 0.008, Vector3(0.14 + i * 0.11, 0, 0), chalk)
-
-	# Decorative extra billiard balls
-	_sphere(pool_stage, 0.075, Vector3(0.95, 0.845, 0.42), _make_mat(Color("ebca46"), 0.2, 0.1))
-	_sphere(pool_stage, 0.075, Vector3(1.12, 0.845, -0.35), _make_mat(Color("161a1f"), 0.2, 0.1))
-	_sphere(pool_stage, 0.075, Vector3(0.68, 0.845, -0.52), _make_mat(Color("3b78cf"), 0.2, 0.1))
-
-	# Active White Cue Ball & Red Target Ball
-	pool_cue_ball = _sphere(pool_stage, 0.078, Vector3(-0.75, 0.848, 0.0), _make_mat(Color("f5f4ee"), 0.18, 0.05))
-	pool_target_ball = _sphere(pool_stage, 0.078, Vector3(0.28, 0.848, 0.0), _make_mat(Color("e04238"), 0.20, 0.08))
-
-	# Emerald target aim guide line on the felt
-	pool_guide = _box(pool_stage, Vector3(1.85, 0.012, 0.032), Vector3(0.15, 0.778, 0.0), _make_mat(Color("6ef5b8"), 0.3, 0.0, Color("4be09d"), 1.6))
-
-	# Wooden Pool Cue Pivot centered at the Cue Ball
-	pool_cue_pivot = Node3D.new()
-	pool_cue_pivot.position = Vector3(-0.75, 0.88, 0.0)
-	pool_stage.add_child(pool_cue_pivot)
-	pool_cue_stick = Node3D.new()
-	pool_cue_pivot.add_child(pool_cue_stick)
-	_cyl(pool_cue_stick, 0.014, 0.028, 1.55, Vector3(-0.92, 0.04, 0.0), _make_mat(Color("dec292"), 0.45), Vector3(0.0, 0.0, 86.0))
-	_cyl(pool_cue_stick, 0.028, 0.032, 0.48, Vector3(-1.46, 0.08, 0.0), _make_mat(Color("2e241f"), 0.55), Vector3(0.0, 0.0, 86.0))
 
 
 func _build_gym_stage() -> void:
@@ -263,7 +200,12 @@ func _build_cafeteria_stage() -> void:
 	for i in 3:
 		var px := -1.1 + float(i) * 1.1
 		_box(cafe_stage, Vector3(0.86, 0.14, 0.62), Vector3(px, 0.64, -0.82), steel)
-		_box(cafe_stage, Vector3(0.74, 0.10, 0.50), Vector3(px, 0.68, -0.82), _make_mat(pan_cols[i], 0.75))
+		_box(
+			cafe_stage,
+			Vector3(0.74, 0.10, 0.50),
+			Vector3(px, 0.68, -0.82),
+			_make_mat(pan_cols[i], 0.75)
+		)
 
 	# Front-and-center 3D Partitioned Cafeteria Meal Tray
 	_box(cafe_stage, Vector3(1.85, 0.05, 1.05), Vector3(0.0, 0.605, 0.28), tray_mat)
@@ -297,7 +239,12 @@ func _spawn_food_mesh(parent: Node3D, portion_name: String) -> void:
 		_cyl(parent, 0.28, 0.20, 0.18, Vector3(0.0, 0.09, 0.0), bowl)
 		_cyl(parent, 0.24, 0.22, 0.06, Vector3(0.0, 0.16, 0.0), broth)
 		_box(parent, Vector3(0.08, 0.05, 0.08), Vector3(-0.08, 0.20, 0.04), carrot)
-		_box(parent, Vector3(0.09, 0.05, 0.07), Vector3(0.07, 0.20, -0.05), _make_mat(Color("543322"), 0.75))
+		_box(
+			parent,
+			Vector3(0.09, 0.05, 0.07),
+			Vector3(0.07, 0.20, -0.05),
+			_make_mat(Color("543322"), 0.75)
+		)
 	else:
 		# Mashed Potatoes with gravy pat
 		var mash := _make_mat(Color("f0da84"), 0.88)
@@ -318,7 +265,12 @@ func _build_power_stage() -> void:
 	var hazard_y := _make_mat(Color("e6b843"), 0.55)
 
 	# Concrete back wall & industrial steel breaker cabinet
-	_box(power_stage, Vector3(5.0, 3.2, 0.2), Vector3(0.0, 0.8, -0.55), _make_mat(Color("595043"), 0.92))
+	_box(
+		power_stage,
+		Vector3(5.0, 3.2, 0.2),
+		Vector3(0.0, 0.8, -0.55),
+		_make_mat(Color("595043"), 0.92)
+	)
 	_box(power_stage, Vector3(2.8, 1.85, 0.45), Vector3(0.0, 0.85, -0.22), cabinet)
 	_box(power_stage, Vector3(2.9, 0.12, 0.52), Vector3(0.0, 1.80, -0.22), hazard_y)
 	# Twin copper transformer coils mounted on top
@@ -346,7 +298,6 @@ func _build_power_stage() -> void:
 
 
 func _hide_all() -> void:
-	pool_stage.hide()
 	gym_stage.hide()
 	cafe_stage.hide()
 	power_stage.hide()
@@ -358,14 +309,8 @@ func apply_state(next: Dictionary) -> void:
 	if kind != active_kind:
 		active_kind = kind
 		_hide_all()
-		accent_light.light_energy = 0.18 if kind == "pool" else 1.0
-		cafe_last_portions.clear()
-		if kind == "pool":
-			pool_stage.show()
-			cam.position = Vector3(0, 3.65, 1.38)
-			cam.look_at(Vector3(0.0, 0.77, 0.0), Vector3.UP)
-			accent_light.light_color = Color("ffe8b8")
-		elif kind == "gym":
+		accent_light.light_energy = 1.0
+		if kind == "gym":
 			gym_stage.show()
 			cam.position = Vector3(1.85, 1.85, 2.35)
 			cam.look_at(Vector3(-0.20, 0.88, 0.0), Vector3.UP)
@@ -397,55 +342,13 @@ func _process(delta: float) -> void:
 	if active_kind.is_empty():
 		return
 	anim_t += delta
-	if active_kind == "pool":
-		_animate_pool(delta)
-	elif active_kind == "gym":
+	if active_kind == "gym":
 		_animate_gym(delta)
 	elif active_kind == "cafeteria":
 		for i in cafe_slot_nodes.size():
 			cafe_slot_nodes[i].position.y = 0.66 + sin(anim_t * 3.0 + float(i)) * 0.008
 	elif active_kind == "power_sabotage":
 		_animate_power(delta)
-
-
-func _animate_pool(_delta: float) -> void:
-	var stage := str(state.get("stage", "aim"))
-	var aim := float(state.get("aim", 0.0))
-	var target_aim := float(state.get("target_aim", 0.0))
-	var power := float(state.get("power", 0.15))
-	var roll_p := float(state.get("roll_progress", 0.0))
-	var shot_hit := bool(state.get("shot_hit", false))
-
-	var target_yaw := -target_aim * 0.58
-	pool_guide.rotation.y = target_yaw
-	pool_guide.position = Vector3(-0.75, 0.778, 0.0) + Vector3(cos(target_yaw), 0.0, -sin(target_yaw)) * 0.95
-	pool_guide.visible = stage != "roll"
-
-	var cue_yaw := -aim * 0.58
-	pool_cue_pivot.rotation.y = cue_yaw
-	pool_sight.rotation.y = cue_yaw
-	pool_sight.visible = stage != "roll"
-	var target_start := Vector3(-0.75, 0.848, 0.0) + Vector3(cos(target_yaw), 0.0, -sin(target_yaw)) * 1.05
-
-	if stage == "roll":
-		# Animate cue strike + cue ball colliding with target ball into pocket!
-		var pullback := lerpf(-0.45, 0.10, clampf(roll_p * 5.0, 0.0, 1.0))
-		pool_cue_stick.position.x = pullback
-		var t1 := clampf((roll_p - 0.14) / 0.30, 0.0, 1.0)
-		var cue_dir := Vector3(cos(cue_yaw), 0.0, -sin(cue_yaw))
-		if shot_hit:
-			pool_cue_ball.position = Vector3(-0.75, 0.848, 0.0).lerp(target_start - cue_dir * 0.15, t1)
-			var t2 := clampf((roll_p - 0.44) / 0.56, 0.0, 1.0)
-			var pocket_pos := Vector3(1.40, 0.848, -0.78 if target_start.z <= 0.0 else 0.78)
-			pool_target_ball.position = target_start.lerp(pocket_pos, t2)
-			pool_target_ball.position.y = 0.848 - maxf(0.0, (t2 - 0.82) * 0.8)
-		else:
-			pool_cue_ball.position = Vector3(-0.75, 0.848, 0.0) + cue_dir * (clampf((roll_p - 0.14) / 0.86, 0.0, 1.0) * (0.32 + power * 1.18))
-			pool_target_ball.position = target_start
-	else:
-		pool_cue_ball.position = Vector3(-0.75, 0.848, 0.0)
-		pool_target_ball.position = target_start
-		pool_cue_stick.position.x = -0.10 - (power * 0.45 if stage == "power" else 0.0)
 
 
 func _animate_gym(delta: float) -> void:
@@ -475,7 +378,9 @@ func _animate_power(delta: float) -> void:
 	for i in power_levers.size():
 		var is_down := i < flipped.size() and bool(flipped[i])
 		var want_x := 46.0 if is_down else -40.0
-		power_levers[i].rotation_degrees.x = lerpf(power_levers[i].rotation_degrees.x, want_x, clampf(delta * 16.0, 0.0, 1.0))
+		power_levers[i].rotation_degrees.x = lerpf(
+			power_levers[i].rotation_degrees.x, want_x, clampf(delta * 16.0, 0.0, 1.0)
+		)
 		var bmat := power_bulb_mats[i]
 		if is_down:
 			bmat.albedo_color = Color("5fe3ae")

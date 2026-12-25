@@ -15,14 +15,16 @@ const FURNITURE_MODELS := {
 	"toilet": preload("res://assets/prison-complex-builder/toilet-sink.glb"),
 }
 const CHARACTER_MODELS := {
-	"Navigator": {
+	"Navigator":
+	{
 		"model": preload("res://assets/quaternius/man.glb"),
 		"scale": 0.34,
 		"idle": &"HumanArmature|Man_Idle",
 		"walk": &"HumanArmature|Man_Walk",
 		"shirt": "Shirt",
 	},
-	"Smuggler": {
+	"Smuggler":
+	{
 		"model": preload("res://assets/quaternius/casual.glb"),
 		"scale": 0.90,
 		"idle": &"CharacterArmature|Idle",
@@ -99,7 +101,9 @@ func paint(color: Color, lit := true) -> StandardMaterial3D:
 	return colors[key]
 
 
-func box(parent: Node3D, size: Vector3, center: Vector3, color: Color, lit := true) -> MeshInstance3D:
+func box(
+	parent: Node3D, size: Vector3, center: Vector3, color: Color, lit := true
+) -> MeshInstance3D:
 	var item := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = size
@@ -153,7 +157,13 @@ func build_arena() -> void:
 	for side in [-1, 1]:
 		var x: float = side * 3.5
 		var tint: Color = ROLE_COLORS[NAV if side < 0 else SMUG]
-		wall(CONCRETE_WALL, Vector3(side * (width / 2 + 0.108), 0, 1.5), wing_depth, -side * PI / 2, 1.65)
+		wall(
+			CONCRETE_WALL,
+			Vector3(side * (width / 2 + 0.108), 0, 1.5),
+			wing_depth,
+			-side * PI / 2,
+			1.65
+		)
 		# Service pipes just outside the walkable perimeter.
 		for offset in [0.42, 0.76]:
 			var edge := Vector3(side * (width / 2 + offset), 0.41, 1.5)
@@ -163,9 +173,20 @@ func build_arena() -> void:
 		box(self, Vector3(6.7, 0.035, 0.07), Vector3(x, 0.025, -4.18), tint, false)
 		box(self, Vector3(1.8, 0.10, 0.15), Vector3(x, 1.48, -4.32), tint, false)
 		for j in 3:
-			box(self, Vector3(0.07, 0.015, 0.58), Vector3(side * 5.85, 0.04, 0.5 + j), Color("25323f"))
+			box(
+				self,
+				Vector3(0.07, 0.015, 0.58),
+				Vector3(side * 5.85, 0.04, 0.5 + j),
+				Color("25323f")
+			)
 		for j in 2:
-			var stripe := box(self, Vector3(0.47, 0.02, 0.10), Vector3(x + (j - 0.5) * 0.41, 0.04, 1.31), tint, false)
+			var stripe := box(
+				self,
+				Vector3(0.47, 0.02, 0.10),
+				Vector3(x + (j - 0.5) * 0.41, 0.04, 1.31),
+				tint,
+				false
+			)
 			stripe.rotation.y = (j - 0.5) * 1.02
 	wall(CONCRETE_WALL, Vector3(0, 0, -front - 0.108), width + 0.4, 0, 2.05)
 	wall(CONCRETE_WALL, Vector3(0, 0, front + room.corridor_depth + 0.108), width + 0.4, PI, 0.25)
@@ -209,14 +230,28 @@ func build_stations() -> void:
 		lamps[role] = box(lever, Vector3(0.40, 0.16, 0.16), Vector3.UP * 0.50, SIGNAL, false)
 		label(pivot, "A" if side < 0 else "B", Vector3(side * 1.35, 1.43, 0), tint, 0.36)
 		for j in 4:
-			var stripe := box(self, Vector3(0.22, 0.02, 0.07), Vector3(pos[0] + (j - 1.5) * 0.42, 0.05, 4.12), SIGNAL, false)
+			var stripe := box(
+				self,
+				Vector3(0.22, 0.02, 0.07),
+				Vector3(pos[0] + (j - 1.5) * 0.42, 0.05, 4.12),
+				SIGNAL,
+				false
+			)
 			stripe.rotation.y = 0.7
 	# Panel is recessed into the floor so players never collide with its display.
 	var point := Vector3(room.panel[0], 0, room.panel[1])
 	box(self, Vector3(1.65, 0.08, 1.18), point + Vector3.UP * 0.04, Color("18252e"))
 	for j in 3:
-		box(self, Vector3(0.35, 0.03, 0.53), point + Vector3((j - 1) * 0.45, 0.095, 0), ROLE_COLORS[SMUG], false)
-	panel_display = label(self, "PANEL", point + Vector3(-0.88, 0.46, -0.48), ROLE_COLORS[SMUG], 0.28)
+		box(
+			self,
+			Vector3(0.35, 0.03, 0.53),
+			point + Vector3((j - 1) * 0.45, 0.095, 0),
+			ROLE_COLORS[SMUG],
+			false
+		)
+	panel_display = label(
+		self, "PANEL", point + Vector3(-0.88, 0.46, -0.48), ROLE_COLORS[SMUG], 0.28
+	)
 	for bounds: Array in room.gates:
 		var gate := Node3D.new()
 		add_child(gate)
@@ -234,9 +269,21 @@ func build_stations() -> void:
 	exit_pad = box(self, Vector3(pad[2], 0.02, pad[3]), Vector3(pad[0], 0.04, pad[1]), STEEL, false)
 	for side in [-1, 1]:
 		for j in [-1, 1]:
-			var arrow := box(self, Vector3(0.075, 0.025, 0.44), Vector3(side * 2.83, 0.06, pad[1] + j * 0.18), MINT, false)
+			var arrow := box(
+				self,
+				Vector3(0.075, 0.025, 0.44),
+				Vector3(side * 2.83, 0.06, pad[1] + j * 0.18),
+				MINT,
+				false
+			)
 			arrow.rotation.y = side * j * 0.60
-		box(self, Vector3(0.07, 0.025, pad[3]), Vector3(side * pad[2] / 2, 0.05, pad[1]), MINT, false)
+		box(
+			self,
+			Vector3(0.07, 0.025, pad[3]),
+			Vector3(side * pad[2] / 2, 0.05, pad[1]),
+			MINT,
+			false
+		)
 	exit_label = label(self, "", Vector3(0, 0.12, 6.9), MINT, 0.31)
 
 
@@ -268,7 +315,9 @@ func update_guard(g: Dictionary, frozen: bool) -> void:
 		var span := 0.34 + last_spread
 		beam_geometry.clear_surfaces()
 		beam_geometry.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-		for v in [Vector3(-0.34, 0, 0), Vector3(0.34, 0, 0), Vector3(-span, 0, end), Vector3(span, 0, end)]:
+		for v in [
+			Vector3(-0.34, 0, 0), Vector3(0.34, 0, 0), Vector3(-span, 0, end), Vector3(span, 0, end)
+		]:
 			beam_geometry.surface_add_vertex(v)
 		beam_geometry.surface_end()
 
@@ -295,21 +344,30 @@ func update_state(state: Dictionary, cut: bool) -> void:
 		play_clip(avatar, character, walking, frozen, state.hud[role].crouch)
 		var pulled: bool = state.open or state.hud[role].holding
 		levers[role].rotation.x = 0.88 if pulled else -0.7
-		lamps[role].material_override = paint(MINT if pulled else (SIGNAL if state.armed else RED), false)
+		lamps[role].material_override = paint(
+			MINT if pulled else (SIGNAL if state.armed else RED), false
+		)
 	var goal := -1.38 if state.open else 0.0
 	lift = goal if cut else move_toward(lift, goal, 0.15)
 	for gate in gates:
 		gate.position.y = lift
 	for lamp in gate_lights:
-		lamp.material_override = paint(MINT if state.open else (SIGNAL if state.armed else RED), false)
+		lamp.material_override = paint(
+			MINT if state.open else (SIGNAL if state.armed else RED), false
+		)
 	panel_display.text = "OK" if state.armed else "PANEL"
 	panel_display.modulate = MINT if state.armed else ROLE_COLORS[SMUG]
 	exit_pad.material_override = paint(Color("256b60") if state.open else Color("243341"), false)
-	exit_label.text = ("LIFT" if last_stage == 1 else "EXIT") + "   %d / 2" % (int(state.hud[NAV].exit) + int(state.hud[SMUG].exit))
+	exit_label.text = (
+		("LIFT" if last_stage == 1 else "EXIT")
+		+ "   %d / 2" % (int(state.hud[NAV].exit) + int(state.hud[SMUG].exit))
+	)
 	update_guard(state.guard, frozen)
 
 
-func play_clip(avatar: Node3D, character: Dictionary, walking: bool, frozen: bool, crouching := false) -> void:
+func play_clip(
+	avatar: Node3D, character: Dictionary, walking: bool, frozen: bool, crouching := false
+) -> void:
 	var animation: AnimationPlayer = avatar.get_node("Model/AnimationPlayer")
 	var clip: StringName = character.walk if walking else character.idle
 	if animation.current_animation != clip:

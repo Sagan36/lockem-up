@@ -12,17 +12,19 @@ class CraftingSystem:
         for rec in load_catalog()["recipes"]:
             unlocked = intellect >= rec["min_int"]
             has_all = all(inventory.has_item(role, ing) for ing in rec["ingredients"])
-            out.append({
-                "id": rec["id"],
-                "name": rec["name"],
-                "output": rec["output"],
-                "min_int": rec["min_int"],
-                "energy_cost": rec["energy_cost"],
-                "category": rec["category"],
-                "ingredients": list(rec["ingredients"]),
-                "unlocked": unlocked,
-                "can_craft": unlocked and has_all and vitals.energy[role] >= rec["energy_cost"],
-            })
+            out.append(
+                {
+                    "id": rec["id"],
+                    "name": rec["name"],
+                    "output": rec["output"],
+                    "min_int": rec["min_int"],
+                    "energy_cost": rec["energy_cost"],
+                    "category": rec["category"],
+                    "ingredients": list(rec["ingredients"]),
+                    "unlocked": unlocked,
+                    "can_craft": unlocked and has_all and vitals.energy[role] >= rec["energy_cost"],
+                }
+            )
         return out
 
     def craft(self, role: str, recipe_id: str, vitals, inventory, pos) -> tuple[bool, str]:

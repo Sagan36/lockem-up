@@ -22,17 +22,17 @@ SIGNALS = (*SYMBOLS, "NOW")
 PARTITION = (0.0, 0.0, 0.20, DEPTH)
 SCREEN = (0.0, -2.95, 0.26, 3.1)
 CELL_FRONTS = [
-    (bay * CELL_WIDTH / 2 + side * (DOOR_WIDTH + FRONT_BAR_WIDTH) / 2,
-     DEPTH / 2, FRONT_BAR_WIDTH, 0.20)
+    (
+        bay * CELL_WIDTH / 2 + side * (DOOR_WIDTH + FRONT_BAR_WIDTH) / 2,
+        DEPTH / 2,
+        FRONT_BAR_WIDTH,
+        0.20,
+    )
     for bay in (-1, 1)
     for side in (-1, 1)
 ]
-FURNITURE = [
-    {"model": "bunk", "bounds": (side * 5.85, -2.35, 1.00, 2.10)}
-    for side in (-1, 1)
-] + [
-    {"model": "toilet", "bounds": (side * 1.55, -3.85, 0.54, 0.92)}
-    for side in (-1, 1)
+FURNITURE = [{"model": "bunk", "bounds": (side * 5.85, -2.35, 1.00, 2.10)} for side in (-1, 1)] + [
+    {"model": "toilet", "bounds": (side * 1.55, -3.85, 0.54, 0.92)} for side in (-1, 1)
 ]
 GATES = [(side * 3.5, 4.5, DOOR_WIDTH, 0.22) for side in (-1, 1)]
 SOLID = [SCREEN, *(p["bounds"] for p in FURNITURE if p["model"] == "bunk")]
@@ -46,10 +46,20 @@ BEAM_END = -0.32
 HEARING = 6.5
 VOICE_RANGE = 8.5
 ROOM = {
-    "width": WIDTH, "depth": DEPTH, "corridor_depth": CORRIDOR_DEPTH,
-    "partition": PARTITION, "screen": SCREEN, "cell_fronts": CELL_FRONTS,
-    "furniture": FURNITURE, "gates": GATES, "levers": LEVERS, "panel": PANEL,
-    "exit": EXIT, "reach": REACH, "guard_z": GUARD_Z, "beam_end": BEAM_END,
+    "width": WIDTH,
+    "depth": DEPTH,
+    "corridor_depth": CORRIDOR_DEPTH,
+    "partition": PARTITION,
+    "screen": SCREEN,
+    "cell_fronts": CELL_FRONTS,
+    "furniture": FURNITURE,
+    "gates": GATES,
+    "levers": LEVERS,
+    "panel": PANEL,
+    "exit": EXIT,
+    "reach": REACH,
+    "guard_z": GUARD_Z,
+    "beam_end": BEAM_END,
 }
 
 
@@ -59,7 +69,10 @@ def contains(rect, x, z, margin=0.0):
 
 
 def can_stand(x, z, opened=False):
-    if abs(x) > WIDTH / 2 - RADIUS or not -DEPTH / 2 + RADIUS <= z <= DEPTH / 2 + CORRIDOR_DEPTH - RADIUS:
+    if (
+        abs(x) > WIDTH / 2 - RADIUS
+        or not -DEPTH / 2 + RADIUS <= z <= DEPTH / 2 + CORRIDOR_DEPTH - RADIUS
+    ):
         return False
     if not opened and any(contains(g, x, z, RADIUS) for g in GATES):
         return False
@@ -229,7 +242,13 @@ class Session:
             player.signal_menu = not player.signal_menu
         elif action in SIGNALS and player.signal_menu:
             self.signal(role, action)
-        elif action in SYMBOLS and role == SMUG and self.panel and player.near(PANEL) and not self.armed:
+        elif (
+            action in SYMBOLS
+            and role == SMUG
+            and self.panel
+            and player.near(PANEL)
+            and not self.armed
+        ):
             self.enter(action)
         elif action == "map" and role == NAV:
             self.map = not self.map
@@ -277,8 +296,12 @@ class Session:
         for role, player in self.players.items():
             for action in inputs.get(role, {}).get("press", ()):
                 self.act(role, action)
-            player.holding = (self.armed and not self.opened and player.near(LEVERS[role])
-                              and "use" in inputs.get(role, {}).get("held", ()))
+            player.holding = (
+                self.armed
+                and not self.opened
+                and player.near(LEVERS[role])
+                and "use" in inputs.get(role, {}).get("held", ())
+            )
 
         if self.stage == 2 and self.guard.advance(self.players, self.noise):
             self.captures += 1
@@ -309,11 +332,18 @@ class Session:
         hud = {}
         for role, p in self.players.items():
             hud[role] = {
-                "crouch": p.crouch, "holding": p.holding, "lever": p.near(LEVERS[role]),
-                "panel": role == SMUG and p.near(PANEL), "exit": contains(EXIT, *p.pos),
-                "select": p.signal_menu, "received": p.received, "count": p.count,
-                "feedback": p.feedback, "risk": self.stage == 2 and guard.hears(p),
-                "seen": self.stage == 2 and guard.sees(p), "noise": role in self.noise,
+                "crouch": p.crouch,
+                "holding": p.holding,
+                "lever": p.near(LEVERS[role]),
+                "panel": role == SMUG and p.near(PANEL),
+                "exit": contains(EXIT, *p.pos),
+                "select": p.signal_menu,
+                "received": p.received,
+                "count": p.count,
+                "feedback": p.feedback,
+                "risk": self.stage == 2 and guard.hears(p),
+                "seen": self.stage == 2 and guard.sees(p),
+                "noise": role in self.noise,
                 "corridor": p.z >= 4.5,
                 "clear": abs(guard.x - LEVERS[role][0]) > (4.1 if guard.investigate else 2.85),
             }
@@ -321,14 +351,28 @@ class Session:
         hud[SMUG]["active"] = self.panel
         hud[SMUG]["slots"] = self.slots.copy()
         return {
-            "type": "state", "mode": self.mode, "stage": self.stage,
-            "players": {role: p.pos for role, p in self.players.items()}, "hud": hud,
-            "sight": self.visible(), "range": math.dist(*(p.pos for p in self.players.values())) <= VOICE_RANGE,
-            "length": len(self.code), "armed": self.armed, "hold": self.hold / HZ, "open": self.opened,
-            "guard": {"x": guard.x, "spread": guard.spread, "alert": guard.suspicion / HZ,
-                      "investigating": bool(guard.investigate)},
-            "caught": self.recovery > 0, "time": self.elapsed // HZ, "captures": self.captures,
-            "sent": self.sent, "missed": self.missed,
+            "type": "state",
+            "mode": self.mode,
+            "stage": self.stage,
+            "players": {role: p.pos for role, p in self.players.items()},
+            "hud": hud,
+            "sight": self.visible(),
+            "range": math.dist(*(p.pos for p in self.players.values())) <= VOICE_RANGE,
+            "length": len(self.code),
+            "armed": self.armed,
+            "hold": self.hold / HZ,
+            "open": self.opened,
+            "guard": {
+                "x": guard.x,
+                "spread": guard.spread,
+                "alert": guard.suspicion / HZ,
+                "investigating": bool(guard.investigate),
+            },
+            "caught": self.recovery > 0,
+            "time": self.elapsed // HZ,
+            "captures": self.captures,
+            "sent": self.sent,
+            "missed": self.missed,
             "first": round(self.first_signal / HZ, 1) if self.first_signal is not None else None,
         }
 

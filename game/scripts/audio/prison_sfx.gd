@@ -36,7 +36,9 @@ func _ready() -> void:
 	_register("dig_fast", _synth_dig(0.14, 0.80), -9.0)
 	_register("stage_done", _synth_chime([440.0, 659.25, 880.0], 0.085), -8.0)
 	_register("tunnel_crawl", _synth_thud(145.0, 52.0, 0.28), -9.0)
-	_register("victory", _synth_chime([440.0, 554.37, 659.25, 880.0, 1108.73, 1318.51], 0.095), -7.0)
+	_register(
+		"victory", _synth_chime([440.0, 554.37, 659.25, 880.0, 1108.73, 1318.51], 0.095), -7.0
+	)
 	_register("pin_click", _synth_chime([1180.0, 1560.0], 0.032), -9.0)
 	_register("pin_slip", _synth_clatter(), -10.0)
 	_register("rug_slide", _synth_rustle(0.18), -11.0)
@@ -66,7 +68,9 @@ func play(sfx_name: String, pitch_jitter := 0.0) -> void:
 	if muted or not players.has(sfx_name):
 		return
 	var p: AudioStreamPlayer = players[sfx_name]
-	p.pitch_scale = 1.0 + rng.randf_range(-pitch_jitter, pitch_jitter) if pitch_jitter > 0.0 else 1.0
+	p.pitch_scale = (
+		1.0 + rng.randf_range(-pitch_jitter, pitch_jitter) if pitch_jitter > 0.0 else 1.0
+	)
 	p.play()
 
 
@@ -114,64 +118,57 @@ func update_footsteps(pos: Vector2, delta: float, is_crouched: bool, is_heavy: b
 		step_timer = minf(step_timer, 0.06)
 
 
-func compare_views(old: Dictionary, now: Dictionary) -> void:
-	if muted or old.is_empty() or now.is_empty():
-		return
-
-	# Victory fanfare
-	if str(now.get("mode", "play")) == "won" and str(old.get("mode", "play")) != "won":
-		play("victory")
-		return
-
-	# Door opened
-	var old_doors: Array = old.get("doors", [])
-	var now_doors: Array = now.get("doors", [])
-	if now_doors.size() > old_doors.size():
+func _check_world_and_escapes_sfx(old: Dictionary, now: Dictionary) -> void:
+	if (now.get("doors", []) as Array).size() > (old.get("doors", []) as Array).size():
 		play("door_open", 0.05)
-
-	# Tunnel stage complete, opened, or rug cover toggled
 	var old_tun: Dictionary = old.get("tunnel", {})
 	var now_tun: Dictionary = now.get("tunnel", {})
-	if int(now_tun.get("stage", 0)) > int(old_tun.get("stage", 0)) or (bool(now_tun.get("open", false)) and not bool(old_tun.get("open", false))):
+	if (
+		int(now_tun.get("stage", 0)) > int(old_tun.get("stage", 0))
+		or (bool(now_tun.get("open", false)) and not bool(old_tun.get("open", false)))
+	):
 		play("stage_done")
 	elif bool(now_tun.get("covered", false)) != bool(old_tun.get("covered", false)):
 		play("rug_slide", 0.06)
-
-	# Boat repair & delivery cues
 	var old_boat: Dictionary = old.get("boat", {})
 	var now_boat: Dictionary = now.get("boat", {})
 	if bool(now_boat.get("repaired", false)) and not bool(old_boat.get("repaired", false)):
 		play("panel_accept")
-	elif bool(now_boat.get("timber_delivered", false)) and not bool(old_boat.get("timber_delivered", false)):
+	elif (
+		bool(now_boat.get("timber_delivered", false))
+		and not bool(old_boat.get("timber_delivered", false))
+	):
 		play("stage_done")
-	elif int(now_boat.get("slot", 0)) != int(old_boat.get("slot", 0)) and int(now_boat.get("slot", 0)) > 0:
+	elif (
+		int(now_boat.get("slot", 0)) != int(old_boat.get("slot", 0))
+		and int(now_boat.get("slot", 0)) > 0
+	):
 		play("boat_fit", 0.06)
-	elif str(now_boat.get("test_result", "")) != str(old_boat.get("test_result", "")) and str(now_boat.get("test_result", "")) in ["too_bow", "too_stern", "no_plank"]:
+	elif (
+		str(now_boat.get("test_result", "")) != str(old_boat.get("test_result", ""))
+		and str(now_boat.get("test_result", "")) in ["too_bow", "too_stern", "no_plank"]
+	):
 		play("panel_error")
-
-	var old_hud: Dictionary = old.get("hud", {})
-	var now_hud: Dictionary = now.get("hud", {})
-
-	# Canteen Brawl erupted
-	var old_brawl: Dictionary = old.get("brawl", {})
-	var now_brawl: Dictionary = now.get("brawl", {})
-	if bool(now_brawl.get("active", false)) and not bool(old_brawl.get("active", false)):
+	if (
+		bool(now.get("brawl", {}).get("active", false))
+		and not bool(old.get("brawl", {}).get("active", false))
+	):
 		play("brawl_start")
-
-	# Blackout cut / power restore / camera alarm / guard radio squelch
-	var old_pow: Dictionary = old.get("power", {})
-	var now_pow: Dictionary = now.get("power", {})
-	if bool(now_pow.get("blackout", false)) and not bool(old_pow.get("blackout", false)):
+	var old_bo := bool(old.get("power", {}).get("blackout", false))
+	var now_bo := bool(now.get("power", {}).get("blackout", false))
+	if now_bo and not old_bo:
 		play("blackout_down")
-	elif not bool(now_pow.get("blackout", false)) and bool(old_pow.get("blackout", false)):
+	elif not now_bo and old_bo:
 		play("power_up")
-
 	if int(now.get("camera_alarms", 0)) > int(old.get("camera_alarms", 0)):
 		play("camera_alarm")
 	if int(now.get("radio_dispatches", 0)) > int(old.get("radio_dispatches", 0)):
 		play("radio_squelch", 0.05)
 
-	# Lockpick, Gym, Pool & Cafeteria minigame cues
+
+func _check_minigame_sfx(
+	old: Dictionary, now: Dictionary, old_hud: Dictionary, now_hud: Dictionary
+) -> void:
 	var old_mg: Dictionary = old.get("minigame", {})
 	var now_mg: Dictionary = now.get("minigame", {})
 	var now_kind := str(now_mg.get("kind", ""))
@@ -179,12 +176,18 @@ func compare_views(old: Dictionary, now: Dictionary) -> void:
 	if now_kind == "lockpick" and old_kind == "lockpick":
 		if int(now_mg.get("pin", 0)) > int(old_mg.get("pin", 0)):
 			play("pin_click", 0.05)
-		elif str(now_mg.get("feedback", "")).begins_with("Slip!") and str(now_mg.get("feedback", "")) != str(old_mg.get("feedback", "")):
+		elif (
+			str(now_mg.get("feedback", "")).begins_with("Slip!")
+			and str(now_mg.get("feedback", "")) != str(old_mg.get("feedback", ""))
+		):
 			play("pin_slip", 0.08)
 	elif now_kind == "gym" and old_kind == "gym":
 		if int(now_mg.get("reps", 0)) > int(old_mg.get("reps", 0)):
 			play("gym_rep", 0.05)
-		elif str(now_mg.get("last_result", "")) == "miss" and str(now_mg.get("feedback", "")) != str(old_mg.get("feedback", "")):
+		elif (
+			str(now_mg.get("last_result", "")) == "miss"
+			and str(now_mg.get("feedback", "")) != str(old_mg.get("feedback", ""))
+		):
 			play("pin_slip", 0.08)
 	elif now_kind == "pool" and old_kind == "pool":
 		if str(now_mg.get("stage", "")) == "roll" and str(old_mg.get("stage", "")) != "roll":
@@ -192,7 +195,10 @@ func compare_views(old: Dictionary, now: Dictionary) -> void:
 		elif int(now_mg.get("score", 0)) > int(old_mg.get("score", 0)):
 			play("pool_sink", 0.04)
 	elif now_kind == "cafeteria" and old_kind == "cafeteria":
-		if (now_mg.get("portions", []) as Array).size() > (old_mg.get("portions", []) as Array).size():
+		if (
+			(now_mg.get("portions", []) as Array).size()
+			> (old_mg.get("portions", []) as Array).size()
+		):
 			play("tray_scoop", 0.06)
 	elif now_kind == "power_sabotage" and old_kind == "power_sabotage":
 		if int(now_mg.get("step", 0)) > int(old_mg.get("step", 0)):
@@ -207,61 +213,47 @@ func compare_views(old: Dictionary, now: Dictionary) -> void:
 		elif float(now_hud.get("meal_alibi", 0.0)) > float(old_hud.get("meal_alibi", 0.0)) + 10.0:
 			play("tray_scoop")
 
-	# Capture
-	if int(now.get("captures", 0)) > int(old.get("captures", 0)):
-		play("capture")
-		return
 
-	# Routine phase transition bell
+func _check_hud_and_guards_sfx(
+	old: Dictionary, now: Dictionary, old_hud: Dictionary, now_hud: Dictionary
+) -> void:
 	var old_phase := str(old.get("routine", {}).get("phase", ""))
 	var now_phase := str(now.get("routine", {}).get("phase", ""))
 	if not old_phase.is_empty() and old_phase != now_phase:
 		play("phase_bell")
-
-	# Panel state changes
-	var old_panel := str(old_hud.get("panel", ""))
 	var now_panel := str(now_hud.get("panel", ""))
-	if now_panel != old_panel:
+	if now_panel != str(old_hud.get("panel", "")):
 		if now_panel == "accepted":
 			play("panel_accept")
 		elif now_panel == "error":
 			play("panel_error")
 		elif now_panel == "active":
 			play("panel_click", 0.05)
-
-	# Inventory / bulky / stash changes
-	var old_inv: Array = old_hud.get("inventory", [])
-	var now_inv: Array = now_hud.get("inventory", [])
+	var old_inv_n := (old_hud.get("inventory", []) as Array).size()
+	var now_inv_n := (now_hud.get("inventory", []) as Array).size()
 	var old_bulky := str(old_hud.get("bulky", ""))
 	var now_bulky := str(now_hud.get("bulky", ""))
 	var now_fb := str(now_hud.get("feedback", ""))
-	var old_fb := str(old_hud.get("feedback", ""))
-
-	if now_inv.size() > old_inv.size() or (old_bulky.is_empty() and not now_bulky.is_empty()):
-		if now_fb.begins_with("Retrieved"):
-			play("stash", 0.06)
-		else:
-			play("pickup", 0.05)
-	elif now_inv.size() < old_inv.size() or (not old_bulky.is_empty() and now_bulky.is_empty()):
-		if now_fb.begins_with("Hid"):
-			play("stash", 0.06)
-		else:
-			play("drop", 0.07)
-
-	# Signal received or sent
-	if str(now_hud.get("received", "")) != str(old_hud.get("received", "")) and not str(now_hud.get("received", "")).is_empty():
+	if now_inv_n > old_inv_n or (old_bulky.is_empty() and not now_bulky.is_empty()):
+		play("stash" if now_fb.begins_with("Retrieved") else "pickup", 0.05)
+	elif now_inv_n < old_inv_n or (not old_bulky.is_empty() and now_bulky.is_empty()):
+		play("stash" if now_fb.begins_with("Hid") else "drop", 0.06)
+	var now_rec := str(now_hud.get("received", ""))
+	if now_rec != str(old_hud.get("received", "")) and not now_rec.is_empty():
 		play("signal", 0.04)
-	elif now_fb != old_fb:
+	elif now_fb != str(old_hud.get("feedback", "")):
 		if now_fb.begins_with("Sent "):
 			play("signal", 0.04)
 		elif now_fb.begins_with("Triggered "):
 			play("distract", 0.06)
 		elif now_fb.begins_with("Emerged at") or now_fb.begins_with("Returned to the cell"):
 			play("tunnel_crawl", 0.05)
-		elif now_fb.begins_with("No line") or now_fb.begins_with("Wrong") or now_fb.begins_with("Pocket"):
+		elif (
+			now_fb.begins_with("No line")
+			or now_fb.begins_with("Wrong")
+			or now_fb.begins_with("Pocket")
+		):
 			play("panel_error")
-
-	# Guard state escalation
 	var old_guards: Dictionary = old.get("guards", {})
 	var now_guards: Dictionary = now.get("guards", {})
 	for gid_var in now_guards:
@@ -273,11 +265,31 @@ func compare_views(old: Dictionary, now: Dictionary) -> void:
 				play("guard_alert", 0.04)
 			elif ns == "curious" and os == "patrol":
 				play("guard_curious", 0.05)
-		if bool(now_guards[gid].get("radioing", false)) and not bool(old_guards.get(gid, {}).get("radioing", false)):
+		if (
+			bool(now_guards[gid].get("radioing", false))
+			and not bool(old_guards.get(gid, {}).get("radioing", false))
+		):
 			play("radio_squelch", 0.04)
 
 
+func compare_views(old: Dictionary, now: Dictionary) -> void:
+	if muted or old.is_empty() or now.is_empty():
+		return
+	if str(now.get("mode", "play")) == "won" and str(old.get("mode", "play")) != "won":
+		play("victory")
+		return
+	var old_hud: Dictionary = old.get("hud", {})
+	var now_hud: Dictionary = now.get("hud", {})
+	_check_world_and_escapes_sfx(old, now)
+	_check_minigame_sfx(old, now, old_hud, now_hud)
+	if int(now.get("captures", 0)) > int(old.get("captures", 0)):
+		play("capture")
+		return
+	_check_hud_and_guards_sfx(old, now, old_hud, now_hud)
+
+
 # --- Waveform Synthesizers ---
+
 
 func _make_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
 	var wav := AudioStreamWAV.new()
@@ -384,7 +396,14 @@ func _synth_clatter() -> AudioStreamWAV:
 			var dt: float = t - float(hits[h])
 			if dt >= 0.0 and dt < 0.14:
 				var e := pow(1.0 - dt / 0.14, 2.2)
-				s += (sin(TAU * float(freqs[h]) * dt) * 0.5 + sin(TAU * float(freqs[h]) * 1.47 * dt) * 0.3 + rng.randf_range(-0.2, 0.2)) * e
+				s += (
+					(
+						sin(TAU * float(freqs[h]) * dt) * 0.5
+						+ sin(TAU * float(freqs[h]) * 1.47 * dt) * 0.3
+						+ rng.randf_range(-0.2, 0.2)
+					)
+					* e
+				)
 		buf[i] = s * 0.7
 	return _make_wav(buf)
 
@@ -424,7 +443,9 @@ func _synth_bell(dur: float) -> AudioStreamWAV:
 		var t := float(i) / RATE
 		var p := float(i) / float(n)
 		var env := pow(1.0 - p, 1.8)
-		var s := sin(TAU * 494.0 * t) * 0.55 + sin(TAU * 988.0 * t) * 0.28 + sin(TAU * 1480.0 * t) * 0.14
+		var s := (
+			sin(TAU * 494.0 * t) * 0.55 + sin(TAU * 988.0 * t) * 0.28 + sin(TAU * 1480.0 * t) * 0.14
+		)
 		buf[i] = s * env
 	return _make_wav(buf)
 
@@ -468,7 +489,9 @@ func _synth_spark(dur: float) -> AudioStreamWAV:
 		var t := float(i) / RATE
 		var p := float(i) / float(n)
 		var env := pow(1.0 - p, 1.5) * (0.5 + 0.5 * absf(sin(p * TAU * 9.0)))
-		var buzz := (1.0 if sin(TAU * 180.0 * t) >= 0.0 else -1.0) * 0.35 + rng.randf_range(-0.65, 0.65)
+		var buzz := (
+			(1.0 if sin(TAU * 180.0 * t) >= 0.0 else -1.0) * 0.35 + rng.randf_range(-0.65, 0.65)
+		)
 		buf[i] = buzz * env
 	return _make_wav(buf)
 

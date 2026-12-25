@@ -50,7 +50,10 @@ func both(code: Key, pressed: bool) -> void:
 
 func walk_to(z: float) -> void:
 	both(KEY_S, true)
-	await until(func(): return host.state.players[NAV][1] >= z and guest.state.players[SMUG][1] >= z, "Walk to %s" % z)
+	await until(
+		func(): return host.state.players[NAV][1] >= z and guest.state.players[SMUG][1] >= z,
+		"Walk to %s" % z
+	)
 	both(KEY_S, false)
 
 
@@ -66,7 +69,10 @@ func check_voice() -> void:
 func solve(stage: int) -> void:
 	tap(host, KEY_M)
 	tap(guest, KEY_E)
-	await until(func(): return guest.state.hud[SMUG].active and not host.state.hud[NAV].clue.is_empty(), "Map and panel")
+	await until(
+		func(): return guest.state.hud[SMUG].active and not host.state.hud[NAV].clue.is_empty(),
+		"Map and panel"
+	)
 	var clue: Array = host.state.hud[NAV].clue
 	check(clue.size() == (1 if stage == 1 else 3), "Unexpected code length")
 	check(not guest.state.hud[NAV].has("clue"), "Navigator's tattoo leaked to Smuggler")
@@ -102,7 +108,9 @@ func escape(stage: int) -> void:
 	if stage == 1:
 		await until(func(): return host.state.stage == 2 and guest.state.stage == 2, "Shared lift")
 	else:
-		await until(func(): return host.state.mode == "won" and guest.state.mode == "won", "Shared victory")
+		await until(
+			func(): return host.state.mode == "won" and guest.state.mode == "won", "Shared victory"
+		)
 	key(guest, KEY_A, false)
 
 
@@ -123,12 +131,20 @@ func run() -> void:
 	guest.lobby.address.text = url
 	guest.lobby.code.text = host.room_code.to_lower()
 	guest.lobby.submit(true)
-	await until(func(): return host.state.get("mode") == "play" and guest.state.get("mode") == "play", "Join room")
+	await until(
+		func(): return host.state.get("mode") == "play" and guest.state.get("mode") == "play",
+		"Join room"
+	)
 	check(host.online_role == NAV and guest.online_role == SMUG, "Assign roles")
-	check(not host.views[1].visible and not guest.views[1].visible, "Online players should have one view each")
+	check(
+		not host.views[1].visible and not guest.views[1].visible,
+		"Online players should have one view each"
+	)
 	await check_voice()
 	tap(host, KEY_ESCAPE)
-	await until(func(): return host.state.mode == "paused" and guest.state.mode == "paused", "Shared pause")
+	await until(
+		func(): return host.state.mode == "paused" and guest.state.mode == "paused", "Shared pause"
+	)
 	tap(host, KEY_ESCAPE)
 	await until(func(): return host.state.mode == "play" and guest.state.mode == "play", "Resume")
 	await solve(1)
@@ -138,9 +154,16 @@ func run() -> void:
 	await solve(2)
 	await escape(2)
 	check(host.state.captures == 0 and guest.state.sent == 6, "Unexpected escape stats")
-	await until(func(): return not host.cues.sounds.win.playing and not guest.cues.sounds.win.playing, "Finish victory cues")
+	await until(
+		func(): return not host.cues.sounds.win.playing and not guest.cues.sounds.win.playing,
+		"Finish victory cues"
+	)
 	tap(guest, KEY_X)
-	await until(func(): return host.online_role.is_empty() and guest.online_role.is_empty(), "Leave room")
+	await until(
+		func(): return host.online_role.is_empty() and guest.online_role.is_empty(), "Leave room"
+	)
 	check(host.lobby.visible and guest.lobby.visible, "Return both clients to lobby")
-	print("PASS online invite / voice / private clues / shared pause / two puzzles / shared escape / disconnect")
+	print(
+		"PASS online invite / voice / private clues / shared pause / two puzzles / shared escape / disconnect"
+	)
 	quit(0)

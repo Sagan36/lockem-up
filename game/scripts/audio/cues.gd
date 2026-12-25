@@ -9,9 +9,13 @@ var sounds := {}
 func _ready() -> void:
 	for name in ["signal", "error", "accept", "open", "win", "alert", "click"]:
 		var notes: Array = {
-			"signal": [680, 930], "error": [248, 166], "accept": [440, 554, 660],
-			"open": [330, 494, 660, 988], "win": [440, 554, 660, 880, 1109, 1320],
-			"alert": [349, 261, 196, 146], "click": [480],
+			"signal": [680, 930],
+			"error": [248, 166],
+			"accept": [440, 554, 660],
+			"open": [330, 494, 660, 988],
+			"win": [440, 554, 660, 880, 1109, 1320],
+			"alert": [349, 261, 196, 146],
+			"click": [480],
 		}[name]
 		var audio := AudioStreamPlayer.new()
 		audio.stream = synth(notes, 0.06 if name in ["click", "signal"] else 0.115)
@@ -51,12 +55,17 @@ func compare(old: Dictionary, now: Dictionary, role := "") -> void:
 		cue = "open"
 	elif (now.armed and not old.armed) or now.stage > old.stage:
 		cue = "accept"
-	elif now.missed > old.missed or (feedback.begins_with("Wrong") and old.hud[mine].feedback != feedback):
+	elif (
+		now.missed > old.missed
+		or (feedback.begins_with("Wrong") and old.hud[mine].feedback != feedback)
+	):
 		cue = "error"
 	elif now.sent > old.sent:
 		cue = "signal"
-	elif (now.hud.Smuggler.get("slots", []).size() > old.hud.Smuggler.get("slots", []).size()
-			or (now.hold > 0 and old.hold == 0)):
+	elif (
+		now.hud.Smuggler.get("slots", []).size() > old.hud.Smuggler.get("slots", []).size()
+		or (now.hold > 0 and old.hold == 0)
+	):
 		cue = "click"
 	if cue != "":
 		sounds[cue].play()

@@ -10,7 +10,9 @@ WEAPON_HIT_WEAR = 7.0
 class CombatSystem:
     """Computes melee strikes with weapon durability wear and strength scaling."""
 
-    def strike(self, attacker_role: str, target_hp: float, vitals, inventory) -> tuple[bool, float, float]:
+    def strike(
+        self, attacker_role: str, target_hp: float, vitals, inventory
+    ) -> tuple[bool, float, float]:
         if not vitals.spend_energy(attacker_role, MELEE_ENERGY_COST):
             return False, 0.0, target_hp
         idx = inventory.selected_slot[attacker_role]

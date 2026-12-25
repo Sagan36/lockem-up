@@ -39,7 +39,9 @@ class VitalsSystem:
         }
 
     def add_personal_heat(self, role: str, delta: float):
-        self.personal_heat[role] = max(0.0, min(MAX_PERSONAL_HEAT, self.personal_heat[role] + delta))
+        self.personal_heat[role] = max(
+            0.0, min(MAX_PERSONAL_HEAT, self.personal_heat[role] + delta)
+        )
 
     def add_stat(self, role: str, stat: str, amount: int) -> int:
         val = min(MAX_STAT, max(0, self.stats[role][stat] + amount))

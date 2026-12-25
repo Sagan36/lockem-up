@@ -15,14 +15,8 @@ class EconomySystem:
         self.reset()
 
     def reset(self, npc_ids=()):
-        self.opinions = {
-            role: {nid: DEFAULT_OPINION for nid in npc_ids}
-            for role in self.roles
-        }
-        self.job_progress = {
-            role: {"job_id": "", "done": 0}
-            for role in self.roles
-        }
+        self.opinions = {role: {nid: DEFAULT_OPINION for nid in npc_ids} for role in self.roles}
+        self.job_progress = {role: {"job_id": "", "done": 0} for role in self.roles}
 
     def get_opinion(self, role: str, npc_id: str) -> int:
         return self.opinions.setdefault(role, {}).get(npc_id, DEFAULT_OPINION)
